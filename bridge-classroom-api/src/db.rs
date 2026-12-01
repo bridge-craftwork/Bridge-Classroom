@@ -1794,6 +1794,11 @@ async fn run_migrations(pool: &Pool<Sqlite>) -> Result<(), DbError> {
         tracing::info!("Assigned 2/1 Intermediate card to all existing users");
     }
 
+    // The seed card's first version kept program codes in text fields, which
+    // a printed card showed as typed. Fix the system card in place, as a new
+    // version (so printed PDFs are made afresh). Idempotent.
+    fix_system_card_codes(pool, system_card_id).await?;
+
     // Promote collection_id into the primary keys of the board-rollup tables so
     // the same subfolder in two collections (e.g. Drury) can't conflate. Runs
     // once (schema_meta-gated), before the recompute-based backfills below so
@@ -1810,6 +1815,111 @@ async fn run_migrations(pool: &Pool<Sqlite>) -> Result<(), DbError> {
 
     tracing::info!("Database migrations completed successfully");
     Ok(())
+}
+
+/// The values the seed card's first version held as codes, and what the
+/// corrected seed holds instead (2026-11-30): `1nt_2nt_only` is Gerber's
+/// "only over NT openings" box, `two_lower_unbid` is what Unusual 2NT means
+/// anyway, and `ogust` is the convention's name.
+fn fix_seed_codes(card: &mut serde_json::Value) -> bool {
+    let mut changed = false;
+    for suit in ["two_hearts", "two_spades"] {
+        if let Some(v) = card.pointer_mut(&format!("/two_level/{suit}/rebid_2nt")) {
+            if v == "ogust" {
+                *v = serde_json::Value::from("Ogust");
+                changed = true;
+            }
+        }
+    }
+    if let Some(gerber) = card
+        .pointer_mut("/slam/gerber")
+        .and_then(|g| g.as_object_mut())
+    {
+        if gerber.get("over").and_then(|v| v.as_str()) == Some("1nt_2nt_only") {
+            gerber.remove("over");
+            gerber.insert(
+                "only_over_nt_openings".into(),
+                serde_json::Value::Bool(true),
+            );
+            changed = true;
+        }
+    }
+    if let Some(u) = card
+        .pointer_mut("/competitive/unusual_2nt")
+        .and_then(|g| g.as_object_mut())
+    {
+        if u.get("shows").and_then(|v| v.as_str()) == Some("two_lower_unbid") {
+            u.remove("shows");
+            changed = true;
+        }
+    }
+    changed
+}
+
+async fn fix_system_card_codes(pool: &Pool<Sqlite>, card_id: &str) -> Result<(), DbError> {
+    let row: Option<(String, i64)> =
+        sqlx::query_as("SELECT card_data, version FROM convention_cards WHERE id = ?")
+            .bind(card_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| DbError::Migration(e.to_string()))?;
+    let Some((data, version)) = row else {
+        return Ok(());
+    };
+    let Ok(mut card) = serde_json::from_str::<serde_json::Value>(&data) else {
+        return Ok(());
+    };
+    if !fix_seed_codes(&mut card) {
+        return Ok(());
+    }
+    let fixed =
+        serde_json::to_string_pretty(&card).map_err(|e| DbError::Migration(e.to_string()))?;
+    let now = chrono::Utc::now().to_rfc3339();
+    let next = version + 1;
+    sqlx::query(
+        "UPDATE convention_cards SET card_data = ?, version = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(&fixed)
+    .bind(next)
+    .bind(&now)
+    .bind(card_id)
+    .execute(pool)
+    .await
+    .map_err(|e| DbError::Migration(e.to_string()))?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO card_versions (card_id, version, card_data, saved_by, saved_at) VALUES (?, ?, ?, NULL, ?)",
+    )
+    .bind(card_id)
+    .bind(next)
+    .bind(&fixed)
+    .bind(&now)
+    .execute(pool)
+    .await
+    .map_err(|e| DbError::Migration(e.to_string()))?;
+    tracing::info!("Fixed the codes in system card {card_id} (version {next})");
+    Ok(())
+}
+
+#[cfg(test)]
+mod seed_code_tests {
+    use super::fix_seed_codes;
+
+    #[test]
+    fn fixes_the_first_seed_and_leaves_the_corrected_one() {
+        let old = include_str!("../seed_data/21_intermediate_card.json")
+            .replace("\"rebid_2nt\": \"Ogust\"", "\"rebid_2nt\": \"ogust\"")
+            .replace(
+                "\"only_over_nt_openings\": true",
+                "\"over\": \"1nt_2nt_only\"",
+            );
+        let mut card: serde_json::Value = serde_json::from_str(&old).unwrap();
+        card["competitive"]["unusual_2nt"]["shows"] = "two_lower_unbid".into();
+        assert!(fix_seed_codes(&mut card));
+        let seed: serde_json::Value =
+            serde_json::from_str(include_str!("../seed_data/21_intermediate_card.json")).unwrap();
+        assert_eq!(card, seed);
+        assert!(!fix_seed_codes(&mut card));
+    }
 }
 
 /// ADR-0001 slice 3: promote `collection_id` into the primary keys of
