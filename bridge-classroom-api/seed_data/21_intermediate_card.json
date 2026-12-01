@@ -82,7 +82,7 @@
       "min_hcp": 5,
       "max_hcp": 10,
       "min_length": 6,
-      "rebid_2nt": "ogust",
+      "rebid_2nt": "Ogust",
       "skill_path": "bidding_conventions/weak_2s"
     },
     "two_spades": {
@@ -90,7 +90,7 @@
       "min_hcp": 5,
       "max_hcp": 10,
       "min_length": 6,
-      "rebid_2nt": "ogust",
+      "rebid_2nt": "Ogust",
       "skill_path": "bidding_conventions/weak_2s"
     },
     "ogust": {
@@ -127,7 +127,7 @@
     },
     "gerber": {
       "play": true,
-      "over": "1nt_2nt_only",
+      "only_over_nt_openings": true,
       "skill_path": "bidding_conventions/blackwood"
     }
   },
@@ -148,7 +148,6 @@
     },
     "unusual_2nt": {
       "play": true,
-      "shows": "two_lower_unbid",
       "skill_path": "competitive_bidding/michaels_unusual"
     },
     "defense_vs_strong_nt": {
