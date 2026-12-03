@@ -621,6 +621,7 @@ let t0 = 0;                       // ready posted → for transport_ms
 let readyTimer = null;
 let beginTimer = null;
 let chunkTimer = null;
+let notFound = null;              // a `not-found` held until the begin timeout
 
 function clearTimers() {
   clearInterval(readyTimer);
@@ -779,16 +780,23 @@ function armChunkTimer() {
 }
 
 function onProtocolError(m) {
+  // `not-found` is not terminal on its own. Bridge Classroom Fetch and Bridge
+  // Craftwork DD both inject the ingest content script on this site, and each
+  // asks only its OWN background for the ref. With both installed, the one that
+  // didn't make the capture answers `not-found` — often before the one that did
+  // has sent `begin`, and sometimes while its chunks are still arriving. So:
+  // ignore it once a transfer is under way, and otherwise hold it until the
+  // begin timeout, when it explains the silence better than "did not respond".
+  if (m.reason === 'not-found') {
+    if (!meta) notFound = m;
+    return;
+  }
   // `expired` is a normal outcome — the payload aged out of its one-hour hold
   // because the tab sat unopened. Say so plainly rather than as a fault.
   const messages = {
     expired: [
       'That capture expired.',
       'The extension holds a game for one hour. Send it again from the extension.',
-    ],
-    'not-found': [
-      'The extension had no game waiting under this reference.',
-      'It may already have been received in another tab. Send it again if you need it.',
     ],
     malformed: [
       'The extension sent game data this page could not read.',
@@ -802,6 +810,13 @@ function onProtocolError(m) {
   const [detail, hint] = messages[m.reason]
     || [`The extension reported an error: ${m.reason || 'unknown'}.`, m.detail || ''];
   fail(detail, hint);
+}
+
+function notFoundFail() {
+  fail(
+    'The extension had no game waiting under this reference.',
+    'It may already have been received in another tab. Send it again if you need it.'
+  );
 }
 
 async function onFinish(m) {
@@ -1104,6 +1119,7 @@ if (transportParam && transportParam !== String(PROTOCOL_VERSION)) {
   readyTimer = setInterval(() => post({ type: 'ready' }), READY_REPEAT_MS);
 
   beginTimer = setTimeout(() => {
+    if (notFound) { notFoundFail(); return; }
     fail(
       'The extension did not respond.',
       'Reload this page to try again — the extension holds the game for an hour. ' +
