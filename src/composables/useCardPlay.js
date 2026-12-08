@@ -1,6 +1,6 @@
 // useCardPlay — trick-by-trick cardplay state machine for the bidding-practice
 // app. Driven by a pluggable bot (see src/utils/cardplayBots.js) so it can run
-// against a fast local stub during development and BEN in production.
+// against a fast local stub during development and CardBot in production.
 //
 // Singleton pattern (module-level state) per project convention.
 
@@ -39,7 +39,7 @@ const lastFinishedTrick = ref(null)  // for UI animation of completed-trick fade
 const botLatencies = ref([])         // ms per bot call, in chronological order
 // When true, user seats with only one legal card play automatically (no
 // click required). Bot seats ALWAYS auto-play forced plays regardless —
-// no point asking BEN about a play with no decision in it. This is a BBO
+// no point asking CardBot about a play with no decision in it. This is a BBO
 // quality-of-life feature; default off so beginners get full manual control.
 const autoplayUserSingletons = ref(false)
 // When set, cardplay ended via a claim. Records the declarer-side trick
@@ -48,7 +48,7 @@ const claim = ref(null)  // { declarerTricks, atTrick }
 
 // §C3: cancellation epoch for the async bot driver. startPlay/reset bump it;
 // the driver captures it on entry and bails after every await if it changed.
-// Without this, a bot call in flight (BEN cold-start ~20s) could resolve after
+// Without this, a bot call in flight (a server bot's cold start can take seconds) could resolve after
 // the deal was switched and record a play into the NEW deal, or leave two
 // drivers running at once.
 let playEpoch = 0
@@ -103,7 +103,7 @@ const clickableSeat = computed(() => {
 })
 
 // Aggregated stats over the bot's latency samples for this deal.
-// Used by the UI to surface how slow BEN (or whatever bot is active) is.
+// Used by the UI to surface how slow CardBot (or whatever bot is active) is.
 const botStats = computed(() => {
   const arr = botLatencies.value
   if (arr.length === 0) return { count: 0, last: 0, mean: 0, max: 0, total: 0 }

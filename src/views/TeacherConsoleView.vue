@@ -328,7 +328,7 @@ const SEAT_POLICIES = [
 ]
 const BOT_MODES = [
   { key: 'rules', label: 'Rulebot (instant)' },
-  { key: 'real', label: 'BEN (slower, stronger)' },
+  { key: 'real', label: 'CardBot (slower, stronger)' },
   { key: 'random', label: 'Random (testing)' },
   { key: 'slow', label: 'Rulebot, human-paced' },
 ]

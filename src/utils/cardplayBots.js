@@ -2,7 +2,7 @@ import { fetchOpeningLead, fetchBotCard } from './benClient.js'
 
 // Pluggable cardplay bots.
 //
-// Bot interface (all async to keep stub-vs-BEN interchangeable):
+// Bot interface (all async to keep stub-vs-CardBot interchangeable):
 //   {
 //     name: string,                       // for telemetry / UI
 //     async chooseOpeningLead(ctx) → { suit, rank }
@@ -32,7 +32,7 @@ import { fetchOpeningLead, fetchBotCard } from './benClient.js'
 //
 // Picks uniformly from the legal set. Synchronous in practice; returns a
 // resolved Promise to match the async interface. Useful as the default during
-// development so the UI ships before BEN is wired in.
+// development so the UI ships before the server bot is wired in.
 
 export const RandomLegalBot = {
   name: 'random',
@@ -101,7 +101,7 @@ const SEAT_ORDER = ['N', 'E', 'S', 'W']
 // source's recorded [Play] line while the actual play still matches it, and the
 // moment the play goes OFF-BOOK — a seat plays something the line didn't record,
 // or the line runs out — hand every remaining decision to a real fallback engine
-// (BEN / RulesBot / random). This generalizes `makeReplayBot`, whose off-line
+// (CardBot / RulesBot / random). This generalizes `makeReplayBot`, whose off-line
 // fallback was a dumb `legalCards[0]`: after the human deviates from a coaching
 // board's declarer line, the defenders now keep playing SENSIBLY instead of
 // flailing.
@@ -173,8 +173,9 @@ export function makeCardplayFirstBot(bySeat, fallbackBot, { onDivergence } = {})
 
 // ── BenBot ─────────────────────────────────────────────────────────────
 //
-// BEN-backed bot. Wraps benClient's HTTP API. Slow (~10s per call) and
-// gated on the BEN service + CORS being reachable from the browser. When
+// Bot on the droplet's `ben` service: CardBot since 2026-12-07 (BEN before;
+// same API). Wraps benClient's HTTP API. Slower than the in-browser bots and
+// gated on the service + CORS being reachable from the browser. When
 // CORS isn't deployed yet, calls throw and the engine surfaces the error
 // via botError; the user can switch back to the random bot from the
 // dropdown.

@@ -122,7 +122,7 @@ const chipCardCount = computed(() => {
   background: #e3f2fd;
   border-color: #2196f3;
 }
-/* A bot is thinking on this seat (e.g. BEN on the opening lead) — pink, the
+/* A bot is thinking on this seat (e.g. CardBot on the opening lead) — pink, the
    counterpart to the blue "your turn" frame. */
 .seat-panel.thinking {
   background: #fdecf2;

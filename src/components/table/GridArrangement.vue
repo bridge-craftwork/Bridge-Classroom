@@ -143,7 +143,7 @@ const props = defineProps({
   occupants: { type: Object, default: null },
   // Seat highlighted as "on turn" (auction/play), additive to clickableSeat.
   activeSeat: { type: String, default: null },
-  // Seat where a bot is currently thinking (pink frame; e.g. BEN on the lead).
+  // Seat where a bot is currently thinking (pink frame; e.g. CardBot on the lead).
   thinkingSeat: { type: String, default: null },
   // Optional grabbable/droppable seat-label component + its shared props
   // (SeatControlTable injects ManageableSeatLabel for host drag/drop + the

@@ -12,7 +12,7 @@
        The status line carries what the removed panel was the only home for — the
        bot's "thinking…" and its errors. Those are the two things that must stay
        visible during play: a silent bot failure is indistinguishable from a slow
-       one, and BEN can legitimately take ~20s cold. -->
+       one, and a server bot (CardBot) can take a while cold. -->
   <div class="ac-cluster">
     <div v-if="botError" class="ac-status ac-error">⚠ {{ botError }}</div>
     <div v-else-if="botStatus" class="ac-status">{{ botStatus }}</div>
