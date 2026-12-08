@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Smoke test for the BEN bridge engine.
+// Smoke test for the card-play service at ben.bridge-craftwork.com (CardBot
+// since 2026-12-07, BEN before; same /lead and /play API).
 // Hits the real droplet (or BEN_URL override) and walks through:
 //   1. /lead — opening lead for the defender on declarer's left.
 //   2. /play — declarer's, dummy's, and a defender's plays for the first trick.
@@ -74,7 +75,7 @@ function pad(s, n) {
 async function main() {
   assertDealValid(DEAL)
 
-  console.log(`BEN URL: ${getBenUrl()}`)
+  console.log(`CardBot (ben service) URL: ${getBenUrl()}`)
   console.log(`Deal: ${DEAL.contract} by ${DEAL.declarer}, dealer ${DEAL.dealer}, vul ${DEAL.vulnerable}`)
   console.log(`Auction: ${DEAL.bids.join(' ')}  →  ctx="${bidsToCtx(DEAL.bids)}"`)
   console.log()

@@ -1061,8 +1061,8 @@ const AUTOPLAY_SINGLETONS_KEY = 'bp.cardplayAutoplaySingletons'
 const playCardplay = ref(
   typeof localStorage !== 'undefined' && localStorage.getItem(PLAY_KEY) === '1'
 )
-// Default to BEN now that it's tuned for latency (speed_TF2 config: ~5.6s
-// opening lead, ~0.9s thereafter). `random` stays in the dropdown as a
+// Default to CardBot (key 'ben': the droplet's `ben` service runs Thorvald
+// Aagaard's CardBot since 2026-12-07, replacing BEN; it loads in about a second). `random` stays in the dropdown as a
 // dev/offline fallback. Existing users keep whatever they've picked before.
 const cardplayBotName = ref(
   (typeof localStorage !== 'undefined' && localStorage.getItem(BOT_KEY)) || 'ben'
@@ -1081,8 +1081,8 @@ const cardplayShowAll = ref(
 )
 watch(playCardplay, (v) => {
   try { localStorage.setItem(PLAY_KEY, v ? '1' : '0') } catch {}
-  // Pre-warm BEN when the user opts into cardplay so the cold start happens
-  // before the first real call. No-op if BEN isn't the active bot.
+  // Pre-warm CardBot when the user opts into cardplay so a cold start happens
+  // before the first real call. No-op if CardBot isn't the active bot.
   if (v) maybeWarmBen()
 })
 watch(cardplayBotName, (v) => {
@@ -1491,13 +1491,13 @@ const availableBots = listBots()
 // wasm adapter (src/vendor/bridge-rulebot-wasm), the same core the table service
 // uses server-side.
 function botDisplayName(b) {
-  return { ben: 'BEN', random: 'Random', rules: 'RulesBot' }[b] || b
+  return { ben: 'CardBot', random: 'Random', rules: 'RulesBot' }[b] || b
 }
 
 // Solo seat identities: you sit `yourSeat`; the other three seats are the
 // practice bots. They BID with the board's bidding engine (BBA or Rusty); when
 // you play the hand they also play with the selected cardplay bot — so "BBA" /
-// "Rusty" alone in bidding-only, else e.g. "Rusty+BEN". Feeds BridgeTable
+// "Rusty" alone in bidding-only, else e.g. "Rusty+CardBot". Feeds BridgeTable
 // `:occupants` so the seats are named (player + bot), mirroring the host table.
 // Before a board is dealt the name follows the setting; after, the board's bidder.
 const botBidderName = computed(() =>
@@ -1514,7 +1514,7 @@ const botOptions = computed(() => {
   }
   return opts
 })
-// The seat a cardplay bot is currently thinking on (pink frame) — mostly BEN on
+// The seat a cardplay bot is currently thinking on (pink frame) — mostly CardBot on
 // the first trick or two. Null when it's a human's turn (that seat goes blue).
 const cardplayThinkingSeat = computed(() =>
   cardplay.botLoading.value ? cardplay.currentPlayer.value : null)
@@ -1567,7 +1567,7 @@ watch(cardplay.autoplayUserSingletons, (v) => {
   try { localStorage.setItem(AUTOPLAY_SINGLETONS_KEY, v ? '1' : '0') } catch {}
 })
 
-// Pre-warm BEN once per page load. Idempotent.
+// Pre-warm CardBot once per page load. Idempotent.
 let _benWarmed = false
 function maybeWarmBen() {
   if (_benWarmed) return
@@ -1934,7 +1934,8 @@ const srvStatus = srv
     }).status
   : null
 const botName = computed(() => {
-  try { return getBot(cardplayBotName.value).name } catch { return cardplayBotName.value }
+  // The display name ("CardBot"), not the key ("ben"): it shows as "CardBot thinking…".
+  try { return botDisplayName(getBot(cardplayBotName.value).name) } catch { return botDisplayName(cardplayBotName.value) }
 })
 
 // Result-vs-DD comparison (shown post-cardplay).

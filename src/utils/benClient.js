@@ -1,4 +1,7 @@
-// Client for the BEN bridge engine REST API.
+// Client for the card-play bot's REST API at ben.bridge-craftwork.com. Since
+// 2026-12-07 that service runs Thorvald Aagaard's CardBot in place of BEN, with
+// the same /lead and /play API (and GET /); it has no /bid and ignores IMP/MP.
+// The file and its names keep "ben": the service, host and API kept the name.
 // Deployed at https://ben.bridge-craftwork.com (see ben-service repo).
 // BEN is stateless: every call carries the full game state.
 //
@@ -107,7 +110,7 @@ async function benFetch(path, params, { timeoutMs = 180000, signal } = {}) {
         const j = await resp.json()
         if (j?.error) detail = j.error
       } catch { /* fall through */ }
-      throw new Error(`BEN ${path}: ${detail}`)
+      throw new Error(`CardBot ${path}: ${detail}`)
     }
     const json = await resp.json()
     const elapsedMs = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) - startedAt
@@ -166,22 +169,20 @@ export async function fetchBotCard({ hand, dummy, seat, dealer, vul, ctx, played
   return { card: json.card, player: json.player, elapsedMs, raw: json }
 }
 
-// Fire-and-forget call to wake BEN up. The first /bid or /lead after a long
-// idle costs ~10-20s as the TensorFlow models load; subsequent calls drop
-// to ~300-1000ms. Calling this on app mount (or when cardplay toggle goes
-// on) absorbs the cold start before the user notices.
+// Fire-and-forget call to wake the card-play service up after a long idle.
+// It used to ask BEN's /bid (TensorFlow models took ~10-20s to load);
+// CardBot has no /bid (a 404) and loads in about a second, so this now asks
+// GET /, which CardBot answers, to open the connection and wake the container.
 //
-// Caller doesn't await. Errors swallowed — if BEN is down or CORS isn't
+// Caller doesn't await. Errors swallowed — if the service is down or CORS isn't
 // reachable, real cardplay calls will surface the error normally.
 export function warmBen() {
   if (typeof fetch === 'undefined') return
-  const url = `${getBenUrl()}/bid?hand=AKQ.KQJ.AT98.KQ2&seat=N&dealer=N&vul=&ctx=`
-  fetch(url, { method: 'GET' })
-    .then(r => r.ok && r.json())
-    .then(j => {
-      if (typeof console !== 'undefined' && j) {
+  fetch(`${getBenUrl()}/`, { method: 'GET' })
+    .then(r => {
+      if (r.ok && typeof console !== 'undefined') {
         // eslint-disable-next-line no-console
-        console.log('[cardplay] BEN pre-warm complete:', j.bid || '(no bid)')
+        console.log('[cardplay] CardBot pre-warm complete')
       }
     })
     .catch(() => { /* swallow — first real call will surface real errors */ })

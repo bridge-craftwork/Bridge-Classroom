@@ -199,7 +199,7 @@ const props = defineProps({
     type: String,
     default: null
   },
-  // Seat where a bot is currently thinking (pink frame; e.g. BEN on the lead).
+  // Seat where a bot is currently thinking (pink frame; e.g. CardBot on the lead).
   thinkingSeat: {
     type: String,
     default: null

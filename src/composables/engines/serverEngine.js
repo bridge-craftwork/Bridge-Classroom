@@ -452,7 +452,7 @@ export function useServerEngine() {
   // backend (rules → "RulesBot"); the bidder is BBA, or "Pass" when this seat's
   // SIDE is a PassBot side. e.g. E on a pass-EW table → "Pass+RulesBot".
   const cardplayBot = computed(() =>
-    ({ random: 'Random', rules: 'RulesBot', ben: 'BEN' }[botMode.value] || null))
+    ({ random: 'Random', rules: 'RulesBot', ben: 'CardBot' }[botMode.value] || null))
   function seatSide(seat) { return seat === 'N' || seat === 'S' ? 'NS' : 'EW' }
   function botLabelFor(seat) {
     const cp = cardplayBot.value

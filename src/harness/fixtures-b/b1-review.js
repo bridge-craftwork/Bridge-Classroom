@@ -25,9 +25,9 @@ export default {
   bids: ['1NT', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'],
   occupants: {
     N: { name: 'Dummy' },
-    E: { name: 'BBA+BEN' },
+    E: { name: 'BBA+CardBot' },
     S: { name: 'Rick Wilson' },
-    W: { name: 'BBA+BEN' },
+    W: { name: 'BBA+CardBot' },
   },
   // The full deal, restored for the reveal (13 cards per hand).
   hands: {
@@ -41,7 +41,7 @@ export default {
   result: { took: 9, needed: 9, made: true },
   summary: '3NT by South · NS vulnerable',
   // Composite cardplay bot (#305): the recorded line was followed, then abandoned.
-  lineNote: 'followed the recorded line to trick 6, then BEN took over',
+  lineNote: 'followed the recorded line to trick 6, then CardBot took over',
   botStats: { count: 11, mean: 512, max: 1840, total: 5632 },
   // Seat [N,S,E,W] × strain [NT,S,H,D,C]. South makes exactly 9 at NT.
   ddtricks: '95467954674897648976',

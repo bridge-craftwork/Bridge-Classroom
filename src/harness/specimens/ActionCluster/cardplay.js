@@ -2,5 +2,5 @@
 // took over from the removed Cardplay rail panel.
 export default {
   label: 'cardplay · undo + claim + bot status',
-  props: { canUndo: true, showClaim: true, canClaim: true, botStatus: 'BEN thinking…' },
+  props: { canUndo: true, showClaim: true, canClaim: true, botStatus: 'CardBot thinking…' },
 }

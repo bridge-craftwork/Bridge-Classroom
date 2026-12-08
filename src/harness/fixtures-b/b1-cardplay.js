@@ -23,9 +23,9 @@ export default {
   bids: ['1NT', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'], // dealer S → S declares 3NT
   occupants: {
     N: { name: 'Dummy' },
-    E: { name: 'BBA+BEN' },
+    E: { name: 'BBA+CardBot' },
     S: { name: 'Rick Wilson' },
-    W: { name: 'BBA+BEN' },
+    W: { name: 'BBA+CardBot' },
   },
   // Hands AFTER trick one (each played one card below), so the display is consistent
   // without a separate playedCards list — E/W are hidden anyway.

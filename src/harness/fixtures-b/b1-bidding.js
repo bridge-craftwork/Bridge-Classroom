@@ -1,6 +1,6 @@
 // B1 · bidding (solo practice table, LocalEngine). South (you) is responding to
 // partner's 1♥ opening; only your hand shows during bidding. Unlike A1, ALL four
-// seats are named live occupants — N=BBA (bids; becomes Dummy in play), E/W=BBA+BEN
+// seats are named live occupants — N=BBA (bids; becomes Dummy in play), E/W=BBA+CardBot
 // (bid + cardplay bots), S=you — the seat-semantics divergence (seatChips:'always'
 // + occupants) that distinguishes the practice table from the lesson surface.
 export default {
@@ -20,9 +20,9 @@ export default {
   lastBid: '1H',
   occupants: {
     N: { name: 'BBA' },
-    E: { name: 'BBA+BEN' },
+    E: { name: 'BBA+CardBot' },
     S: { name: 'Rick Wilson' },
-    W: { name: 'BBA+BEN' },
+    W: { name: 'BBA+CardBot' },
   },
   hands: {
     S: { spades: ['K', 'Q', '10', '2'], hearts: ['A', '8', '4'], diamonds: ['Q', 'J', '9'], clubs: ['K', '6', '3'] },
