@@ -211,7 +211,7 @@
                  so a guest sees the box alone. During the play every seated player
                  gets Claim (checked in their browser by bridge-solver's WASM claim
                  checker, then applied by the table service). -->
-            <template v-if="srvSeSlot" #se>
+            <template v-if="srvSeSlot" #[srvActionCorner]>
               <div class="tv-se-stack">
                 <BiddingBox
                   v-if="srvSeSlot === 'bidding'"
@@ -606,7 +606,7 @@
                    The claim FORM renders under the cluster while open — it's a
                    transient sub-mode of the Claim button, so it belongs where the
                    button is, not back in the rail. -->
-              <template v-if="seSlot" #se>
+              <template v-if="seSlot" #[soloActionCorner]>
                 <div class="bp-se-stack">
                   <BiddingBox
                     v-if="seSlot === 'bidding'"
@@ -864,6 +864,7 @@ import { deriveReportableDeal } from '../utils/reportableDeal.js'
 import BoardIndicator from '../components/BoardIndicator.vue'
 import { A1_BOARD_SIZE, boardIndicatorExtentPx } from '../components/boardIndicatorMetrics.js'
 import tableConfig from '../table-configs/table.tableConfig.js'
+import { actionCornerFor, seatToArea, anchorFor } from '../utils/gridArranger.js'
 import DockablePanel from '../components/DockablePanel.vue'
 import { loadShowDescriptionInMix, saveShowDescriptionInMix, autoOpensDescription } from '../utils/scenarioDescriptionSetting.js'
 import ScenarioChatBody from '../components/ScenarioChatBody.vue'
@@ -1827,6 +1828,7 @@ const { center: localCenterSlot, action: localActionSlot, status: localStatusSlo
 // What the SE (action) corner holds — bidding box, the cardplay action cluster, or
 // the double-dummy table at review (2026-07-29 relocation). Null collapses the
 // corner, which the arranger's occupancy model already handles.
+const soloActionCorner = computed(() => actionCornerOf(yourSeat.value))
 const seSlot = computed(() => {
   if (!auctionComplete.value) return 'bidding'
   if (cardplayPhase.value === 'playing') return 'cardplay'
@@ -1858,7 +1860,7 @@ const localRegionReserves = computed(() => {
   if (seSlot.value === 'bidding') se = Math.max(biddingBoxReservePx(), actionClusterReservePx({ showUndo: true }))
   else if (seSlot.value === 'cardplay') se = actionClusterReservePx({ showUndo: true, showClaim: true })
   else if (seSlot.value === 'double-dummy') se = doubleDummyReservePx()
-  return se > 0 ? { nw, se } : { nw }
+  return se > 0 ? { nw, [soloActionCorner.value]: se } : { nw }
 })
 
 // Phase-aware status (Phase 2, status region): one StatusStrip replaces the
@@ -1892,6 +1894,17 @@ const srvStatusSlot = srvSlots ? srvSlots.status : null
 // SE (action corner) content on the served table — same three-state model as the
 // solo path, so the two branches place the identical components in the identical
 // corner. Bidding needs a seat; DD at review needs the capability.
+// The bottom corner the action cluster (bidding box, Undo/Claim, DD table) slots
+// into. GridArrangement relocates the 'action' region to actionCornerFor(heroArea):
+// 'se' for a South/East hero, 'sw' for a screen-left West. The slot (and its
+// reserve) must be provided under the SAME name, or a West player's bidding box is
+// never rendered — they get "Your bid" with no box (found in a C1 test session,
+// 2026-12-09). Mirrors A1Scene's playActionArea.
+function actionCornerOf(seat) {
+  const s = seat || 'S'
+  return actionCornerFor(seatToArea(s, anchorFor(tableConfig.orientation, s)))
+}
+const srvActionCorner = computed(() => actionCornerOf(srv?.yourSeat))
 const srvSeSlot = computed(() => {
   if (!srv) return null
   if (srv.yourSeat && srv.dealLoaded && srv.phase === 'bidding' && srv.boardMode !== 'play-only') return 'bidding'
@@ -1917,7 +1930,7 @@ const srvRegionReserves = computed(() => {
   if (srvSeSlot.value === 'bidding') se = Math.max(biddingBoxReservePx(), undo)
   else if (srvSeSlot.value === 'double-dummy') se = doubleDummyReservePx()
   else if (srvSeSlot.value === 'cardplay') se = actionClusterReservePx({ showUndo: !!srv.canManageSeats, showClaim: !!srv.canClaim })
-  return se > 0 ? { nw, se } : { nw }
+  return se > 0 ? { nw, [srvActionCorner.value]: se } : { nw }
 })
 
 // Phase-aware status for the server header (Phase 2 status region, server path).
