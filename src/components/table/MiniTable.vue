@@ -108,6 +108,8 @@
 </template>
 
 <script setup>
+import { useNameAlias } from '../../composables/useNameAlias.js'
+const { showName } = useNameAlias()
 // MiniTable — one live table panel in the teacher's multi-table monitor,
 // laid out as the classic compass diagram (N top, W/E flanking the trick,
 // S bottom) so a teacher can internalize each hand at a glance. N/S hands
@@ -144,12 +146,12 @@ function isHuman(seat) {
 }
 
 function playerName(seat) {
-  return isHuman(seat) ? props.t.seats[seat].name : 'Bot'
+  return isHuman(seat) ? showName(props.t.seats[seat].name) : 'Bot'
 }
 
 function playerTitle(seat) {
   return isHuman(seat)
-    ? `${props.t.seats[seat].name} — seat actions`
+    ? `${showName(props.t.seats[seat].name)} — seat actions`
     : 'Empty seat (bot) — seat actions'
 }
 

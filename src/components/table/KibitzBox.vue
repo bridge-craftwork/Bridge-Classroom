@@ -12,7 +12,7 @@
       :draggable="canManage"
       @dragstart="onChipDrag($event, k.token)"
     >
-      <span class="kb-dot" :class="{ off: !k.connected }"></span>{{ k.name }}
+      <span class="kb-dot" :class="{ off: !k.connected }"></span>{{ showName(k.name) }}
     </div>
     <span v-if="!kibitzers.length" class="kb-empty">
       {{ canManage ? 'Drag a player here to unseat them.' : 'No one kibitzing.' }}
@@ -25,6 +25,8 @@
 // unseat someone (→ kibitz); drags a kibitzer chip onto a seat to seat them.
 // Emits seat-addressed `assign`.
 import { ref } from 'vue'
+import { useNameAlias } from '../../composables/useNameAlias.js'
+const { showName } = useNameAlias()
 
 const props = defineProps({
   // [{ token, name, connected }] — humans with no seat.

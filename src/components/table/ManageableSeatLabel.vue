@@ -69,7 +69,7 @@
           :disabled="inviteBusy"
           @click="inviteFriend(f)"
         >
-          <span class="msl-fdot" :class="{ on: friendOnline(f) }"></span>{{ f.name }}
+          <span class="msl-fdot" :class="{ on: friendOnline(f) }"></span>{{ showName(f.name) }}
         </button>
         <div v-if="!invitableFriends.length" class="msl-note">No friends yet.</div>
         <div v-if="inviteError" class="msl-note">{{ inviteError }}</div>
@@ -79,6 +79,8 @@
 </template>
 
 <script setup>
+import { useNameAlias } from '../../composables/useNameAlias.js'
+const { showName } = useNameAlias()
 // The grabbable/droppable seat label for the SeatControlTable variant. Reuses
 // SeatChip for the visual; adds host drag (grab a human label), drop (another
 // label or a kibitzer chip lands here), and a small pulldown (Sit / Remove /
