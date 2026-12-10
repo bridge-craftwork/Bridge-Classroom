@@ -298,7 +298,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); ws?.close(
 .sp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #dfe3dd; }
 .sp-brand { font-weight: 800; color: #2a6b47; text-decoration: none; margin-right: 8px; }
 .sp-join { display: flex; align-items: center; gap: 8px; }
-.sp-join input { font: inherit; font-size: 20px; letter-spacing: 0.2em; width: 8ch; padding: 6px 10px; border: 1px solid #c9d0ca; border-radius: 8px; }
+/* six digits plus their letter-spacing, inside the padding (8ch clipped the last digit) */
+.sp-join input { font: inherit; font-size: 20px; letter-spacing: 0.2em; font-variant-numeric: tabular-nums; box-sizing: content-box; width: calc(6ch + 1.4em); padding: 6px 10px; border: 1px solid #c9d0ca; border-radius: 8px; }
 .sp-btn, .sp-tool { font: inherit; font-size: 15px; font-weight: 600; padding: 7px 14px; border-radius: 8px; border: 1px solid #dfe3dd; background: #fff; cursor: pointer; }
 .sp-btn.primary { background: #1f7a4f; border-color: #1f7a4f; color: #fff; }
 .sp-btn.danger { color: #b3261e; border-color: #f0b4ae; background: #fff6f5; }

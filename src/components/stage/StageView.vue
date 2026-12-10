@@ -100,6 +100,10 @@ async function renderPdf() {
   try {
     const pdf = await pdfDoc(props.doc.hash)
     const pg = await pdf.getPage(Math.min(Math.max(1, props.page), pdf.numPages))
+    // A newer render (the page turned again) owns the shape now: a slower,
+    // older page must not set its aspect over it (a landscape page drawn into
+    // a portrait box came out squeezed).
+    if (seq !== renderSeq) return
     const base = pg.getViewport({ scale: 1 })
     aspect.value = base.height / base.width
     await nextTick()
