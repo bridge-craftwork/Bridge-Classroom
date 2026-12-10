@@ -11,7 +11,10 @@
           @click="showSettings = true"
         >{{ userInitials }}</button>
       </div>
-      <UnifiedTable server @exit="onExit" />
+      <!-- the teacher's screen (PDF + ink from lesson-stage) when something is on stage -->
+      <StageOverlay>
+        <UnifiedTable server @exit="onExit" />
+      </StageOverlay>
     </template>
 
     <!-- ── Everything else is a centered card ─────────────────────── -->
@@ -175,6 +178,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import UnifiedTable from './BiddingPracticeView.vue'
+import StageOverlay from '../components/stage/StageOverlay.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { useRememberedTables } from '../composables/useRememberedTables.js'
 import { useUserStore } from '../composables/useUserStore.js'

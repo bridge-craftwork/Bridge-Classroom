@@ -6,6 +6,7 @@ const JoinClassroomView = () => import('../views/JoinClassroomView.vue')
 const JoinCardView = () => import('../views/JoinCardView.vue')
 const TableLobbyView = () => import('../views/TableLobbyView.vue')
 const TeacherConsoleView = () => import('../views/TeacherConsoleView.vue')
+const StagePresenterView = () => import('../views/StagePresenterView.vue')
 const TableView = () => import('../views/TableView.vue')
 
 const routes = [
@@ -60,6 +61,13 @@ const routes = [
     path: '/tables/console/:sessionId?',
     name: 'tables-console',
     component: TeacherConsoleView
+  },
+  {
+    // The browser presenter: show a PDF or picture to the class session and
+    // draw on it (pairing code from the console; ?code= prefills it).
+    path: '/tables/present',
+    name: 'tables-present',
+    component: StagePresenterView
   },
   {
     // Catch-all: the main app layout handles lobby/collection/practice

@@ -22,6 +22,7 @@
   "dependencies": {
     "@bridge-craftwork/convention-card": "github:bridge-craftwork/convention-card#v0.60.1",
     "modern-screenshot": "^4.7.0",
+    "pdfjs-dist": "5.7.284",
     "vue": "^3.4.0",
     "vue-router": "^4.6.4"
   },
