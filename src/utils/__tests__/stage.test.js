@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyStageFrame, emptyStage, strokePath, thinPoints } from '../stage.js'
+import { MAX_ZOOM, applyStageFrame, clampView, emptyStage, pinchView, strokePath, thinPoints, zoomAbout } from '../stage.js'
 
 const doc = { hash: 'a'.repeat(64), kind: 'pdf', name: 'Lesson', pages: 4 }
 const stroke = (id) => ({ id, tool: 'pen', color: '#d32f2f', width: 0.004, points: [[0.1, 0.1], [0.2, 0.2]] })
@@ -41,5 +41,35 @@ describe('ink', () => {
     expect(out[0]).toEqual([0, 0])
     expect(out[out.length - 1]).toEqual([0.0101, 0])
     expect(out.length).toBeLessThan(pts.length)
+  })
+})
+
+describe('zoom', () => {
+  it('a view frame sets the zoom; a page turn shows the whole page again', () => {
+    const doc = { hash: 'a'.repeat(64), kind: 'pdf', name: 'L', pages: 3 }
+    let s = applyStageFrame(emptyStage(), { t: 'stage', doc, page: 1, strokes: {}, view: { z: 2, cx: 0.4, cy: 0.3 } })
+    expect(s.view).toEqual({ z: 2, cx: 0.4, cy: 0.3 })
+    s = applyStageFrame(s, { t: 'stage_ev', kind: 'view', view: { z: 3, cx: 0.5, cy: 0.5 } })
+    expect(s.view.z).toBe(3)
+    s = applyStageFrame(s, { t: 'stage_ev', kind: 'page', page: 2 })
+    expect(s.view).toBeNull()
+  })
+  it('keeps the page filling the view and caps the zoom', () => {
+    expect(clampView(1, 0.2, 0.2)).toBeNull()
+    expect(clampView(2, 0, 1)).toEqual({ z: 2, cx: 0.25, cy: 0.75 })
+    expect(clampView(50, 0.5, 0.5).z).toBe(MAX_ZOOM)
+  })
+  it('zooming about a point keeps that point still', () => {
+    const v = zoomAbout(null, 2, [0.25, 0.25]) // the page point at (0.25, 0.25) stays put
+    expect(v).toEqual({ z: 2, cx: 0.375, cy: 0.375 })
+    // and where it now shows: cx + (0.25 - 0.5)/2 = 0.25
+    expect(v.cx + (0.25 - 0.5) / v.z).toBeCloseTo(0.25)
+  })
+  it('a pinch moves the page point under the fingers with them', () => {
+    const v0 = { z: 2, cx: 0.5, cy: 0.5 }
+    // fingers start at the centre and drift right by 10% of the view: the page follows
+    const v = pinchView(v0, 2, [0.5, 0.5], [0.6, 0.5])
+    expect(v.cx).toBeCloseTo(0.45)
+    expect(v.cy).toBeCloseTo(0.5)
   })
 })

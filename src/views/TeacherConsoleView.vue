@@ -178,7 +178,7 @@
             {{ stage.presenter ? 'Presenter connected' : 'No presenter connected' }}<template v-if="stage.doc"> · showing “{{ stage.doc.name }}”, page {{ stage.page }}</template>
           </p>
           <div v-if="stage.doc" class="tc-present-preview">
-            <StageView :doc="stage.doc" :page="stage.page" :strokes="stage.strokes[String(stage.page)] || []" />
+            <StageView :doc="stage.doc" :page="stage.page" :view="stage.view" smooth :strokes="stage.strokes[String(stage.page)] || []" />
           </div>
         </div>
       </div>
