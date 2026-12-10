@@ -67,11 +67,14 @@ const pageStyle = computed(() => ({ width: `${fit.value.w}px`, height: `${fit.va
 const zoom = computed(() => 1 / region.value.w) // displayed page width ÷ frame width
 const contentStyle = computed(() => {
   const r = region.value
-  if (r.w >= 1 && r.h >= 1) return {}
   const fw = fit.value.w
+  // The content is the whole page at the frame's width (so the page keeps
+  // its own shape whatever shape the frame is), scaled and moved behind it.
+  const size = { width: `${fw}px`, height: `${fw * aspect.value}px` }
+  if (r.w >= 1 && r.h >= 1) return size
   const pw = fw * zoom.value // the page's width as displayed
   const ph = pw * aspect.value
-  return { transform: `translate(${-(r.cx - r.w / 2) * pw}px, ${-(r.cy - r.h / 2) * ph}px) scale(${zoom.value})` }
+  return { ...size, transform: `translate(${-(r.cx - r.w / 2) * pw}px, ${-(r.cy - r.h / 2) * ph}px) scale(${zoom.value})` }
 })
 
 function layout() {
@@ -164,7 +167,7 @@ const SHARED = new Map()
 <style scoped>
 .sv-box { position: relative; width: 100%; height: 100%; flex: 1 1 auto; min-height: 0; display: grid; place-items: center; overflow: hidden; } /* parents: a flex column with a height */
 .sv-page { position: relative; background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / 0.25); overflow: hidden; }
-.sv-content { position: absolute; inset: 0; transform-origin: 0 0; }
+.sv-content { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .sv-content.smooth { transition: transform 90ms linear; }
 .sv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sv-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
