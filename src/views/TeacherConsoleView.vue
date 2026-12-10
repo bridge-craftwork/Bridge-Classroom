@@ -17,6 +17,16 @@
         <!-- Header actions only once a class is live; the Start button lives in
              the no-session card below (so there's just one Start). -->
         <div v-if="hasSession" class="tc-header-right">
+          <!-- Alias mode: made-up student names on this screen only, so a recording can be shared -->
+          <button
+            class="tc-btn"
+            :class="{ 'tc-btn-primary': aliasEnabled }"
+            :aria-pressed="aliasEnabled"
+            title="Show made-up names for students on this screen (for recording). Nobody else's screen changes."
+            @click="setAliasEnabled(!aliasEnabled)"
+          >
+            {{ aliasEnabled ? '🎭 Aliases on' : '🎭 Aliases' }}
+          </button>
           <button class="tc-btn tc-btn-danger" @click="endSession">End session</button>
           <button
             class="tc-btn"
@@ -205,7 +215,7 @@
           <div v-if="menu && menu.tableId === t.table_id" class="tc-menu">
             <template v-if="isHuman(t, menu.seat)">
               <div class="tc-menu-title">
-                {{ menu.seat }} — {{ t.seats[menu.seat].name }}
+                {{ menu.seat }} — {{ showName(t.seats[menu.seat].name) }}
               </div>
               <button class="tc-btn tc-btn-small" @click="doBoot(t.table_id, menu.seat)">
                 Boot to kibitzer
@@ -224,7 +234,7 @@
                   class="tc-btn tc-btn-small"
                   @click="doAssign(t.table_id, menu.seat, k.sub)"
                 >
-                  Seat {{ k.name }}
+                  Seat {{ showName(k.name) }}
                 </button>
               </template>
               <p v-else class="tc-menu-hint">
@@ -244,14 +254,14 @@
           <template v-if="waiting.length">
             <div class="tc-kib-group">Waiting to seat</div>
             <ul class="tc-kib-list">
-              <li v-for="k in waiting" :key="k.sub">{{ k.name }}</li>
+              <li v-for="k in waiting" :key="k.sub">{{ showName(k.name) }}</li>
             </ul>
           </template>
           <template v-if="parked.length">
             <div class="tc-kib-group">Parked (won't auto-seat)</div>
             <ul class="tc-kib-list tc-kib-parked">
               <li v-for="k in parked" :key="k.sub">
-                {{ k.name }} <span class="tc-muted">· {{ tableName(k.table_id) }}</span>
+                {{ showName(k.name) }} <span class="tc-muted">· {{ tableName(k.table_id) }}</span>
               </li>
             </ul>
           </template>
@@ -285,6 +295,7 @@
 // through useRemoteTable, rendered by the same TableView players use
 // (teacher has no seat, so it's naturally read-only — undo still works).
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useNameAlias } from '../composables/useNameAlias.js'
 import { useRoute, useRouter } from 'vue-router'
 import UnifiedTable from './BiddingPracticeView.vue'
 import MiniTable from '../components/table/MiniTable.vue'
@@ -301,6 +312,7 @@ import { buildInviteUrl } from '../utils/inviteUrl.js'
 const API_KEY = import.meta.env.VITE_API_KEY || ''
 const SEAT_ORDER = ['N', 'E', 'S', 'W']
 
+const { aliasEnabled, setAliasEnabled, showName } = useNameAlias()
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()

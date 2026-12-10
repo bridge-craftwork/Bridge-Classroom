@@ -25,6 +25,7 @@ import { fetchDoubleDummy } from '../../utils/ddsClient.js'
 import { fetchAuction } from '../../utils/bbaClient.js'
 import { firstNewDivergence, isLegalCall, seatAtIndex } from '../../utils/handAnalysis.js'
 import { useClaimFlow } from '../useClaimFlow.js'
+import { useNameAlias } from '../useNameAlias.js'
 import { validateClaimAt, claimLimitAt } from '../../utils/solverClient.js'
 
 // Default convention card for the BBA reference auction on a shared table (no
@@ -35,6 +36,8 @@ const SEAT_ORDER = ['N', 'E', 'S', 'W']
 const SEAT_NAMES = { N: 'North', E: 'East', S: 'South', W: 'West' }
 
 export function useServerEngine() {
+  // alias mode: made-up names for students on this screen (for recordings)
+  const { showName } = useNameAlias()
   // ?debug=1 (any value) on the route shows the diagnostics panel.
   const route = useRoute()
   const showDiagnostics = computed(() => route.query.debug !== undefined)
@@ -434,14 +437,14 @@ export function useServerEngine() {
     const occ = seats.value[seat]
     if (!occ || occ.kind === 'bot') return 'Bot'
     if (occ.kind === 'empty') return 'Open seat'
-    return occ.name || 'Player'
+    return showName(occ.name) || 'Player'
   }
 
   // The human occupant's name for a seat, or null for an empty/bot seat. Feeds
   // SeatIndicator (which shows its own 'Bot' emptyLabel + the name ladder).
   function occupantName(seat) {
     const occ = seats.value[seat]
-    return occ && occ.kind === 'human' ? (occ.name || 'Player') : null
+    return occ && occ.kind === 'human' ? (showName(occ.name) || 'Player') : null
   }
 
   // Humans with no seat — the kibitz box (host can drag them onto seats).
@@ -470,10 +473,10 @@ export function useServerEngine() {
     for (const s of SEAT_ORDER) {
       const occ = seats.value[s]
       if (occ && occ.kind === 'human') {
-        out[s] = { name: occ.name || 'Player', connected: occ.connected !== false }
+        out[s] = { name: showName(occ.name) || 'Player', connected: occ.connected !== false }
       } else if (occ && occ.kind === 'reserved') {
         // Held for an invited friend until they join (Phase 4).
-        out[s] = { name: occ.name || 'Invited', reserved: true }
+        out[s] = { name: showName(occ.name) || 'Invited', reserved: true }
       } else if (occ && occ.kind === 'empty') {
         out[s] = { name: 'Open seat', empty: true }
       } else {
