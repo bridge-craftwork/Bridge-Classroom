@@ -11,7 +11,7 @@
       <span class="so-name">{{ stage.doc?.name }}<template v-if="stage.doc && stage.doc.pages > 1"> · page {{ stage.page }} of {{ stage.doc.pages }}</template></span>
     </div>
     <div v-show="live && view === 'stage'" class="so-stage">
-      <StageView :doc="stage.doc" :page="stage.page" :strokes="stage.strokes[String(stage.page)] || []" />
+      <StageView :doc="stage.doc" :page="stage.page" :view="stage.view" smooth :strokes="stage.strokes[String(stage.page)] || []" />
     </div>
     <div v-show="!live || view === 'table'" class="so-table">
       <slot />

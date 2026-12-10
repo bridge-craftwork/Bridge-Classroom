@@ -11,7 +11,7 @@ export const STAGE_WS = WS_URL
 export const blobUrl = (hash) => `${STAGE_HTTP}/stage/blob/${hash}`
 
 export function emptyStage() {
-  return { doc: null, page: 0, strokes: {}, presenter: false }
+  return { doc: null, page: 0, strokes: {}, presenter: false, view: null }
 }
 
 /**
@@ -22,12 +22,13 @@ export function applyStageFrame(state, msg) {
   if (!msg) return state
   if (msg.t === 'stage' || msg.t === 'stage_welcome') {
     const s = msg.t === 'stage' ? msg : msg.stage || {}
-    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter }
+    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null }
   }
   if (msg.t !== 'stage_ev') return state
   const key = String(msg.page)
   switch (msg.kind) {
-    case 'page': return { ...state, page: msg.page }
+    case 'page': return { ...state, page: msg.page, view: null } // a page turn shows the whole page
+    case 'view': return { ...state, view: msg.view || null }
     case 'stroke': return { ...state, strokes: { ...state.strokes, [key]: [...(state.strokes[key] || []), msg.stroke] } }
     case 'erase': {
       const gone = new Set(msg.ids || [])
@@ -84,3 +85,29 @@ export function thinPoints(points, min = 0.0015) {
   if (out.length && points.length && out[out.length - 1] !== points[points.length - 1]) out.push(points[points.length - 1])
   return out
 }
+
+export const MAX_ZOOM = 8
+
+/** A zoom kept in range: z in 1..MAX_ZOOM, the centre where the zoomed page still fills the view. Null = the whole page. */
+export function clampView(z, cx, cy) {
+  z = Math.min(MAX_ZOOM, Math.max(1, z))
+  if (z < 1.001) return null
+  const half = 0.5 / z
+  const c = (x) => Math.min(1 - half, Math.max(half, x))
+  return { z, cx: c(cx), cy: c(cy) }
+}
+
+/**
+ * Zoom and pan as one gesture: the page point that was under `from` (box-relative
+ * 0–1, under the view `view0`) ends up under `to` at zoom `newZ`. A pinch passes
+ * the starting and current finger midpoints; zooming about a cursor passes the
+ * same point twice. Returns the new view (or null for the whole page).
+ */
+export function pinchView(view0, newZ, from, to) {
+  const z0 = view0?.z || 1
+  const c0 = view0 ? [view0.cx, view0.cy] : [0.5, 0.5]
+  const p = [0, 1].map((i) => c0[i] + (from[i] - 0.5) / z0)
+  const z = Math.min(MAX_ZOOM, Math.max(1, newZ))
+  return clampView(z, p[0] - (to[0] - 0.5) / z, p[1] - (to[1] - 0.5) / z)
+}
+export const zoomAbout = (view, newZ, at) => pinchView(view, newZ, at, at)

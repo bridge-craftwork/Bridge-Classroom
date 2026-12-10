@@ -3,6 +3,7 @@
        to the space available. Drawn here (pdf.js / an <img> + SVG), not video. -->
   <div ref="box" class="sv-box">
     <div v-if="doc" class="sv-page" :style="pageStyle">
+     <div class="sv-content" :class="{ smooth }" :style="contentStyle">
       <canvas v-if="doc.kind === 'pdf'" ref="canvas" class="sv-canvas" />
       <img v-else :src="blobUrl(doc.hash)" class="sv-canvas" alt="" @load="onImage" />
       <svg class="sv-ink" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none">
@@ -19,6 +20,7 @@
         />
       </svg>
       <slot name="overlay" :w="W" :h="H" />
+     </div>
     </div>
     <div v-else class="sv-empty">{{ emptyText }}</div>
     <div v-if="error" class="sv-error">{{ error }}</div>
@@ -35,6 +37,10 @@ const props = defineProps({
   strokes: { type: Array, default: () => [] }, // this page's strokes
   live: { type: Array, default: () => [] }, // strokes being drawn (presenter)
   emptyText: { type: String, default: 'Nothing on screen yet' },
+  // The presenter's zoom: { z, cx, cy } (page-relative centre), or null = whole page.
+  view: { type: Object, default: null },
+  // Ease between zoom updates (viewers, who get them ~20 a second).
+  smooth: { type: Boolean, default: false },
 })
 const emit = defineEmits(['size'])
 
@@ -50,6 +56,17 @@ const error = ref('')
 const allStrokes = computed(() => [...props.strokes, ...props.live])
 
 const pageStyle = computed(() => ({ width: `${fit.value.w}px`, height: `${fit.value.h}px` }))
+
+// Zoom as a transform of the page's content (canvas, ink, drawing layer), so
+// page-relative coordinates stay page-relative at any zoom.
+const zoom = computed(() => Math.max(1, props.view?.z || 1))
+const contentStyle = computed(() => {
+  const v = props.view
+  if (!v || zoom.value <= 1) return {}
+  const { w, h } = fit.value
+  const z = zoom.value
+  return { transform: `translate(${w / 2 - v.cx * w * z}px, ${h / 2 - v.cy * h * z}px) scale(${z})` }
+})
 
 function layout() {
   const el = box.value
@@ -83,13 +100,20 @@ async function renderPdf() {
   try {
     const pdf = await pdfDoc(props.doc.hash)
     const pg = await pdf.getPage(Math.min(Math.max(1, props.page), pdf.numPages))
+    // A newer render (the page turned again) owns the shape now: a slower,
+    // older page must not set its aspect over it (a landscape page drawn into
+    // a portrait box came out squeezed).
+    if (seq !== renderSeq) return
     const base = pg.getViewport({ scale: 1 })
     aspect.value = base.height / base.width
     await nextTick()
     layout()
     if (seq !== renderSeq || !canvas.value || !fit.value.w) return
     const dpr = window.devicePixelRatio || 1
-    const vp = pg.getViewport({ scale: (fit.value.w * dpr) / base.width })
+    // Sharp when zoomed: render at the zoom too, within ~16M pixels (Safari's canvas cap).
+    const want = (fit.value.w * dpr * zoom.value) / base.width
+    const cap = Math.sqrt(16e6 / (base.width * base.height))
+    const vp = pg.getViewport({ scale: Math.min(want, cap) })
     const c = canvas.value
     c.width = Math.floor(vp.width)
     c.height = Math.floor(vp.height)
@@ -118,6 +142,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { ro?.disconnect(); renderTask.value?.cancel?.() })
 watch(() => [props.doc?.hash, props.page], () => renderPdf())
+// re-render for the new zoom once it settles
+let zoomTimer = null
+watch(zoom, () => { clearTimeout(zoomTimer); zoomTimer = setTimeout(renderPdf, 180) })
 </script>
 
 <script>
@@ -127,7 +154,9 @@ const SHARED = new Map()
 
 <style scoped>
 .sv-box { position: relative; width: 100%; height: 100%; flex: 1 1 auto; min-height: 0; display: grid; place-items: center; overflow: hidden; } /* parents: a flex column with a height */
-.sv-page { position: relative; background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / 0.25); }
+.sv-page { position: relative; background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / 0.25); overflow: hidden; }
+.sv-content { position: absolute; inset: 0; transform-origin: 0 0; }
+.sv-content.smooth { transition: transform 90ms linear; }
 .sv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sv-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .sv-empty { color: #6b7570; font-size: 18px; }
