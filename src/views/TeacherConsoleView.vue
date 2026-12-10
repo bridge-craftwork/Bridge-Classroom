@@ -17,6 +17,10 @@
         <!-- Header actions only once a class is live; the Start button lives in
              the no-session card below (so there's just one Start). -->
         <div v-if="hasSession" class="tc-header-right">
+          <!-- The stage: show a PDF + ink from lesson-stage / the browser presenter on every student's page -->
+          <button class="tc-btn" :class="{ 'tc-btn-primary': !!stage.doc }" @click="openPresent">
+            {{ stage.doc ? '📽 Presenting' : '📽 Present' }}
+          </button>
           <button class="tc-btn tc-btn-danger" @click="endSession">End session</button>
           <button
             class="tc-btn"
@@ -157,6 +161,28 @@
         </button>
       </div>
 
+      <!-- Present: pairing code for lesson-stage / the browser presenter, and what's on stage -->
+      <div v-if="showPresent" class="tc-modal-backdrop" @click.self="showPresent = false">
+        <div class="tc-card tc-present">
+          <h3>Present to the class</h3>
+          <p class="tc-muted">In lesson-stage on your iPad — or the presenter page in any browser — enter this code. Students see your page and your ink on their class page; no screen share needed.</p>
+          <div class="tc-code" aria-label="Pairing code">{{ presentCode ? presentCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '…' }}</div>
+          <p v-if="presentError" class="tc-error">{{ presentError }}</p>
+          <div class="tc-present-actions">
+            <a class="tc-btn tc-btn-primary" :href="presenterUrl" target="_blank" rel="noopener">Open the presenter page ↗</a>
+            <button class="tc-btn" @click="newCode">New code</button>
+            <button v-if="stage.doc" class="tc-btn tc-btn-danger" @click="endStage">Take it down</button>
+          </div>
+          <p class="tc-muted">
+            <span class="tc-presence" :class="{ on: stage.presenter }"></span>
+            {{ stage.presenter ? 'Presenter connected' : 'No presenter connected' }}<template v-if="stage.doc"> · showing “{{ stage.doc.name }}”, page {{ stage.page }}</template>
+          </p>
+          <div v-if="stage.doc" class="tc-present-preview">
+            <StageView :doc="stage.doc" :page="stage.page" :strokes="stage.strokes[String(stage.page)] || []" />
+          </div>
+        </div>
+      </div>
+
       <!-- Deal-source picker modal → materialize → load onto all tables -->
       <div v-if="showPicker" class="tc-modal-backdrop" @click.self="showPicker = false">
         <div class="tc-modal-shell">
@@ -286,6 +312,8 @@
 // (teacher has no seat, so it's naturally read-only — undo still works).
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useStage } from '../composables/useStage.js'
+import StageView from '../components/stage/StageView.vue'
 import UnifiedTable from './BiddingPracticeView.vue'
 import MiniTable from '../components/table/MiniTable.vue'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
@@ -301,6 +329,20 @@ import { buildInviteUrl } from '../utils/inviteUrl.js'
 const API_KEY = import.meta.env.VITE_API_KEY || ''
 const SEAT_ORDER = ['N', 'E', 'S', 'W']
 
+// ── The stage (Present) ──
+const { stage, pair, endStage } = useStage()
+const showPresent = ref(false)
+const presentCode = ref('')
+const presentError = ref('')
+const presenterUrl = computed(() => `${location.pathname}#/tables/present${presentCode.value ? `?code=${presentCode.value}` : ''}`)
+async function newCode() {
+  presentError.value = ''
+  try { presentCode.value = await pair() } catch (e) { presentError.value = `Couldn’t get a code: ${e.message}` }
+}
+function openPresent() {
+  showPresent.value = true
+  if (!presentCode.value) newCode()
+}
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
@@ -621,6 +663,14 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
+.tc-present { max-width: 640px; width: 92vw; display: grid; gap: 12px; }
+.tc-present h3 { margin: 0; }
+.tc-code { font-size: 44px; font-weight: 800; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; text-align: center; padding: 10px; background: #f4f5f2; border-radius: 12px; }
+.tc-present-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tc-present-actions a { text-decoration: none; }
+.tc-presence { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #9aa39d; margin-right: 6px; vertical-align: 0; }
+.tc-presence.on { background: #e53935; }
+.tc-present-preview { height: 300px; background: #2b332e; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; }
 .tc-header-left, .tc-header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tc-title { margin: 0; font-size: 22px; }
 
