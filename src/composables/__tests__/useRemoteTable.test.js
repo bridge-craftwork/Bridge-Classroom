@@ -81,6 +81,25 @@ describe('useRemoteTable', () => {
     expect(table.seq.value).toBe(6)
   })
 
+  it('keeps bot explanations index-aligned with the auction', () => {
+    table._handleMessage(snapshotMsg({
+      seq: 1,
+      auction: ['1H'],
+      auction_notes: [{ alert: false, explanation: '4+ hearts, 6+ HCP; forcing' }],
+      next_to_act: 'W',
+    }))
+    expect(table.auctionNotes.value).toEqual([{ alert: false, explanation: '4+ hearts, 6+ HCP; forcing' }])
+    // a human's call carries none; a bot's does
+    table._handleMessage({ t: 'event', kind: 'bid_made', seq: 2, call: 'Pass', next_to_act: 'N' })
+    table._handleMessage({ t: 'event', kind: 'bid_made', seq: 3, call: '2N', next_to_act: 'E', by_bot: true, via: 'rusty', alert: true, explanation: 'Invitational: 11-12' })
+    expect(table.auctionNotes.value).toEqual([
+      { alert: false, explanation: '4+ hearts, 6+ HCP; forcing' }, null, { alert: true, explanation: 'Invitational: 11-12' },
+    ])
+    // an older service sends no notes: padded with nulls
+    table._handleMessage(snapshotMsg({ seq: 9, auction: ['1S', 'Pass'] }))
+    expect(table.auctionNotes.value).toEqual([null, null])
+  })
+
   it('derives declarer from first-to-name-strain, with doubles', () => {
     table._handleMessage(snapshotMsg({ board: { number: 1, dealer: 'N', vulnerable: 'NS' } }))
     // N opens 1H, S raises — N declares even though S bid hearts last. E doubles.

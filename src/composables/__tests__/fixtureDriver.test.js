@@ -40,8 +40,12 @@ describe('useRemoteTable fixture driver (Phase 0.2)', () => {
     const captured = srv.captureFixture()
 
     // capture reproduces every field the fixture set (the fixture predates the
-    // claim position fields, which capture as their empty defaults)
-    expect(captured).toEqual({ ...serverMidplay.snapshot, originalDeal: null, plays: [], claim: null })
+    // claim position fields and the bots' auction notes, which capture as their
+    // empty defaults)
+    expect(captured).toEqual({
+      ...serverMidplay.snapshot, originalDeal: null, plays: [], claim: null,
+      auctionNotes: serverMidplay.snapshot.auction.map(() => null),
+    })
 
     // and reloading the capture yields identical derivations (no drift)
     srv._resetTableState()

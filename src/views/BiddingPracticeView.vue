@@ -184,6 +184,7 @@
                 :dealer="srv.dealer || 'N'"
                 :current-bid-index="srv.auction.length"
                 :show-turn-indicator="srv.phase === 'bidding'"
+                :meanings="srv.meanings"
               />
               <div v-else-if="!srv.dealLoaded" class="tv-center">
                 <div class="tv-center-line">No deal yet</div>
@@ -200,6 +201,7 @@
                 :dealer="srv.dealer || 'N'"
                 :current-bid-index="srv.auction.length"
                 :diverged-bids="srv.divergedBids"
+                :meanings="srv.meanings"
                 :show-turn-indicator="false"
                 :allow-divergence-toggle="false"
               />

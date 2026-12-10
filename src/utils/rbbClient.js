@@ -255,6 +255,35 @@ export function stepToMeaning(step) {
  * the calls BBA made in Rusty's place (fallbacks), which keep BBA's meaning
  * (decision 6: unflagged in the UI; `fallback: true` stays in the data).
  */
+/**
+ * AuctionTable meanings from a server table's `auction_notes` (index-aligned
+ * with the auction; null for a human's call). The table service's bots are
+ * Rusty, so this is the same shape `stepToMeaning` gives the solo table.
+ */
+export function meaningsFromNotes(auction, notes) {
+  const out = []
+  ;(notes || []).forEach((n, i) => {
+    if (!n || !n.explanation || i >= (auction || []).length) return
+    const text = n.explanation.trim()
+    out.push({
+      position: i,
+      bid: normalizeCall(auction[i]),
+      meaning: text,
+      meaningExtended: null,
+      isAlert: !!n.alert,
+      alertText: n.alert ? text : null,
+      announce: null,
+      artificial: false,
+      ruleRef: null,
+      known: true,
+      fallback: false,
+      source: 'rusty',
+      tooltip: suitWordsToSymbols(text),
+    })
+  })
+  return out
+}
+
 export function meaningsFromSteps(steps, fallbackMeanings = {}) {
   return (steps || []).map((s) => {
     const fb = fallbackMeanings[s.index]
