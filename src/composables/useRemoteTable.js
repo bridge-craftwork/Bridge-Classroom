@@ -59,6 +59,9 @@ const seq = ref(0)
 const board = ref(null) // { number, dealer, vulnerable }
 const phase = ref(null) // 'bidding' | 'play' | 'complete'
 const auction = ref([]) // PBN calls: '1H', '1N', 'Pass', 'X', 'XX'
+// What each bot call means, index-aligned with `auction`: { alert, explanation }
+// for a bot's call (Rusty), null for a human's (bridge-table-service#22).
+const auctionNotes = ref([])
 const contract = ref(null) // { text, declarer } or null
 const nextToAct = ref(null)
 // Visible hands per seat: { spades: [...], ... } or null when hidden.
@@ -147,6 +150,13 @@ function isAuctionOver(calls) {
   if (!calls.slice(-3).every(c => c === 'Pass')) return false
   if (calls.every(c => c === 'Pass')) return calls.length === 4
   return calls.slice(0, -3).some(c => c !== 'Pass')
+}
+
+// Notes padded / trimmed to the auction's length (an older service sends none).
+export function alignNotes(notes, n) {
+  const out = (notes || []).slice(0, n)
+  while (out.length < n) out.push(null)
+  return out
 }
 
 function seatAtIndex(dealer, idx) {
@@ -339,6 +349,7 @@ function applySnapshot(state) {
   board.value = state.board
   phase.value = state.phase
   auction.value = [...(state.auction || [])]
+  auctionNotes.value = alignNotes(state.auction_notes, auction.value.length)
   contract.value = state.contract
     ? { text: state.contract.text, declarer: state.contract.declarer }
     : null
@@ -400,6 +411,10 @@ function guardSeq(ev) {
 function handleBidMade(ev) {
   if (!guardSeq(ev)) return
   auction.value = [...auction.value, ev.call]
+  auctionNotes.value = [
+    ...alignNotes(auctionNotes.value, auction.value.length - 1),
+    ev.explanation ? { alert: !!ev.alert, explanation: ev.explanation } : null,
+  ]
   nextToAct.value = ev.next_to_act || null
   if (isAuctionOver(auction.value)) {
     // Events don't carry the contract — fold it client-side until the next
@@ -757,6 +772,7 @@ function resetBoardState() {
   board.value = null
   phase.value = null
   auction.value = []
+  auctionNotes.value = []
   contract.value = null
   nextToAct.value = null
   hands.value = { N: null, E: null, S: null, W: null }
@@ -817,6 +833,7 @@ function captureFixture() {
     board: board.value,
     phase: phase.value,
     auction: auction.value,
+    auctionNotes: auctionNotes.value,
     contract: contract.value,
     nextToAct: nextToAct.value,
     hands: hands.value,
@@ -852,6 +869,7 @@ function loadFixture(snap) {
   board.value = snap.board ?? null
   phase.value = snap.phase ?? null
   auction.value = [...(snap.auction ?? [])]
+  auctionNotes.value = alignNotes(snap.auctionNotes, auction.value.length)
   contract.value = snap.contract ?? null
   nextToAct.value = snap.nextToAct ?? null
   hands.value = snap.hands ?? { N: null, E: null, S: null, W: null }
@@ -911,6 +929,7 @@ export function useRemoteTable() {
     vulnerable,
     phase,
     auction,
+    auctionNotes,
     contract,
     declarer,
     dummySeat,

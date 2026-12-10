@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   createRbbClient, handToRbb, vulToRbb, cardNameFromHeader, cardsFromPbnHeader, cardSpecFor,
-  normalizeCall, stepToMeaning, meaningsFromSteps, NO_MEANING, suitWordsToSymbols,
+  normalizeCall, stepToMeaning, meaningsFromSteps, meaningsFromNotes, NO_MEANING, suitWordsToSymbols,
 } from '../rbbClient.js'
 import { createRbbDispatcher } from '../../workers/rbbDispatch.js'
 
@@ -174,5 +174,22 @@ describe('rbbClient — adapters', () => {
     const out = meaningsFromSteps(steps, { 1: { meaning: 'BBA: 2H', meaningExtended: 'long' } })
     expect(out[1]).toMatchObject({ position: 1, bid: '2H', meaning: 'BBA: 2H', meaningExtended: 'long', fallback: true, source: 'bba' })
     expect(out[0].source).toBe('rusty')
+  })
+})
+
+describe('meaningsFromNotes (server table)', () => {
+  it('turns bot notes into AuctionTable meanings and skips humans', () => {
+    const m = meaningsFromNotes(['1H', 'Pass', '2N'], [
+      { alert: false, explanation: '4+ hearts, 6+ HCP; forcing' },
+      null,
+      { alert: true, explanation: 'Invitational: 11-12' },
+    ])
+    expect(m.map((x) => x.position)).toEqual([0, 2])
+    expect(m[0]).toMatchObject({ bid: '1H', meaning: '4+ hearts, 6+ HCP; forcing', tooltip: '4+ ♥, 6+ HCP; forcing', isAlert: false })
+    expect(m[1]).toMatchObject({ bid: '2NT', isAlert: true })
+  })
+  it('ignores notes past the auction and missing notes', () => {
+    expect(meaningsFromNotes(['1S'], [null, { explanation: 'x' }])).toEqual([])
+    expect(meaningsFromNotes(['1S'], undefined)).toEqual([])
   })
 })

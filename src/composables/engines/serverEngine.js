@@ -25,6 +25,7 @@ import { fetchDoubleDummy } from '../../utils/ddsClient.js'
 import { fetchAuction } from '../../utils/bbaClient.js'
 import { firstNewDivergence, isLegalCall, seatAtIndex } from '../../utils/handAnalysis.js'
 import { useClaimFlow } from '../useClaimFlow.js'
+import { meaningsFromNotes } from '../../utils/rbbClient.js'
 import { validateClaimAt, claimLimitAt } from '../../utils/solverClient.js'
 
 // Default convention card for the BBA reference auction on a shared table (no
@@ -84,7 +85,7 @@ export function useServerEngine() {
     sessionId, tableId, yourSeat, yourSeats, myToken, roster,
     role, seeAll, isHost, botMode, boardMode,
     seq, boardNumber, dealer, vulnerable, phase,
-    auction, contract, declarer, dummySeat,
+    auction, auctionNotes, contract, declarer, dummySeat,
     nextToAct, hands, handCounts,
     currentTrick, lastFinishedTrick, tricksTaken, seats,
     passSides, botsPaused,
@@ -274,6 +275,10 @@ export function useServerEngine() {
   // divergences, and a kibitzer (no seat) sees no overlay.
   const divergedBids = computed(() =>
     (showBbaCompare.value && yourSeat.value) ? divergedMap.value : {})
+
+  // What each bot call means (Rusty's explanation from the table service), as
+  // AuctionTable meanings: hover a bot's call to read it; alerted calls are marked.
+  const meanings = computed(() => meaningsFromNotes(auction.value, auctionNotes.value))
 
   // ── Teacher hand-visibility toggle ─────────────────────────────────────
   const SHOW_ALL_HANDS_KEY = 'bridgeTableShowAllHands'
@@ -581,7 +586,7 @@ export function useServerEngine() {
     remainingTricks, claim, canClaim, claimFlow, claimNote,
     // analysis
     capabilities, doubleDummy, ddFinalContract,
-    expectedAuction, divergedBids, showBbaCompare, toggleBbaCompare,
+    expectedAuction, divergedBids, showBbaCompare, toggleBbaCompare, meanings,
     // derived / display
     showDiagnostics, dealModalOpen, dealSource, settingsOpen, rotateDeals,
     showAllHands, canToggleHands, canDeal,
