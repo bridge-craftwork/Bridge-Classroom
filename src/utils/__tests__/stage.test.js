@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ZOOM, applyStageFrame, clampView, emptyStage, pinchView, strokePath, thinPoints, zoomAbout, regionOf } from '../stage.js'
+import { MAX_ZOOM, applyStageFrame, clampView, emptyStage, pinchView, strokePath, thinPoints, zoomAbout, regionOf, hasPressure, strokeOutline } from '../stage.js'
 
 const doc = { hash: 'a'.repeat(64), kind: 'pdf', name: 'Lesson', pages: 4 }
 const stroke = (id) => ({ id, tool: 'pen', color: '#d32f2f', width: 0.004, points: [[0.1, 0.1], [0.2, 0.2]] })
@@ -84,5 +84,20 @@ describe('regionOf', () => {
   it('treats null and the whole page alike', () => {
     expect(regionOf(null)).toEqual({ cx: 0.5, cy: 0.5, w: 1, h: 1 })
     expect(regionOf({ w: 1, h: 1, cx: 0.2, cy: 0.2 })).toEqual({ cx: 0.5, cy: 0.5, w: 1, h: 1 })
+  })
+})
+
+describe('pressure strokes', () => {
+  it('knows a stroke whose points carry widths', () => {
+    expect(hasPressure({ tool: 'pen', points: [[0.1, 0.1, 0.004]] })).toBe(true)
+    expect(hasPressure({ tool: 'pen', points: [[0.1, 0.1]] })).toBe(false)
+    expect(hasPressure({ tool: 'highlighter', points: [[0.1, 0.1, 0.004]] })).toBe(false)
+  })
+  it('outlines each point as a disc its width across, joined by bands', () => {
+    const d = strokeOutline([[0.1, 0.1, 0.002], [0.2, 0.1, 0.006]], 1000, 1000)
+    expect((d.match(/a/g) || []).length).toBe(4) // two discs, two arcs each
+    expect(d).toContain('a1.00 1.00') // radius = half of 0.002 × 1000
+    expect(d).toContain('a3.00 3.00')
+    expect((d.match(/L/g) || []).length).toBe(3) // one band
   })
 })

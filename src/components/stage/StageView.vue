@@ -7,9 +7,10 @@
       <canvas v-if="doc.kind === 'pdf'" ref="canvas" class="sv-canvas" />
       <img v-else :src="blobUrl(doc.hash)" class="sv-canvas" alt="" @load="onImage" />
       <svg class="sv-ink" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none">
+        <template v-for="s in allStrokes" :key="s.id">
+        <path v-if="hasPressure(s)" :d="strokeOutline(s.points, W, H)" :fill="s.color" />
         <path
-          v-for="s in allStrokes"
-          :key="s.id"
+          v-else
           :d="strokePath(s.points, W, H)"
           :stroke="s.color"
           :stroke-width="s.width * W"
@@ -18,6 +19,7 @@
           stroke-linejoin="round"
           fill="none"
         />
+        </template>
       </svg>
       <slot name="overlay" :w="W" :h="H" />
      </div>
@@ -29,7 +31,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { blobUrl, regionOf, strokePath } from '../../utils/stage.js'
+import { blobUrl, hasPressure, regionOf, strokeOutline, strokePath } from '../../utils/stage.js'
 
 const props = defineProps({
   doc: { type: Object, default: null }, // { hash, kind, name, pages }
