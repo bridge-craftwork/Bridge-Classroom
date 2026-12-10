@@ -98,6 +98,23 @@ export function clampView(z, cx, cy) {
 }
 
 /**
+ * A view as the region of the page it shows: { cx, cy, w, h }, page-relative.
+ * Takes the service's region views, zoom-only ones ({ z, cx, cy }, a page-shaped
+ * region 1/z across) and null (the whole page).
+ */
+export function regionOf(view) {
+  const whole = { cx: 0.5, cy: 0.5, w: 1, h: 1 }
+  if (!view) return whole
+  const side = (x) => Math.min(1, Math.max(1 / MAX_ZOOM, x))
+  const z = Math.min(MAX_ZOOM, Math.max(1, view.z || 1))
+  const w = side(view.w ?? 1 / z)
+  const h = side(view.h ?? 1 / z)
+  if (w >= 1 && h >= 1) return whole
+  const c = (x, span) => Math.min(1 - span / 2, Math.max(span / 2, x ?? 0.5))
+  return { cx: c(view.cx, w), cy: c(view.cy, h), w, h }
+}
+
+/**
  * Zoom and pan as one gesture: the page point that was under `from` (box-relative
  * 0–1, under the view `view0`) ends up under `to` at zoom `newZ`. A pinch passes
  * the starting and current finger midpoints; zooming about a cursor passes the
