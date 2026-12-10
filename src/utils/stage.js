@@ -75,6 +75,38 @@ export async function uploadBlob(code, fileOrBlob) {
   return j.hash
 }
 
+/** True when a stroke's points carry their own pen widths ([x, y, w]: pressure). */
+export const hasPressure = (s) => s.tool !== 'highlighter' && Array.isArray(s.points?.[0]) && s.points[0].length > 2
+
+/**
+ * A pressure stroke as one filled shape: a disc at every point (its diameter
+ * the pen's width there) joined to the next by the band between them. Every
+ * piece winds the same way, so with the default nonzero fill they merge into
+ * one solid stroke that thickens and thins as the pen pressed. SVG strokes
+ * have one width, which flattened the presenter's pressure.
+ */
+export function strokeOutline(points, w, h) {
+  const P = points.map(([x, y, pw]) => [x * w, y * h, Math.max(0.15, ((pw || 0.003) * w) / 2)])
+  const f = (n) => n.toFixed(2)
+  const disc = ([x, y, r]) => `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`
+  let d = disc(P[0])
+  for (let i = 1; i < P.length; i++) {
+    const [x0, y0, r0] = P[i - 1]
+    const [x1, y1, r1] = P[i]
+    const len = Math.hypot(x1 - x0, y1 - y0)
+    if (len > Math.abs(r1 - r0)) {
+      // the band touching both discs: outer tangents, for discs of different sizes
+      const ux = (x1 - x0) / len, uy = (y1 - y0) / len
+      const k = (r0 - r1) / len, m = Math.sqrt(1 - k * k)
+      const nx = k * ux - m * uy, ny = k * uy + m * ux // one side's normal
+      const ox = k * ux + m * uy, oy = k * uy - m * ux // the other side's
+      d += `M${f(x0 + nx * r0)} ${f(y0 + ny * r0)}L${f(x1 + nx * r1)} ${f(y1 + ny * r1)}L${f(x1 + ox * r1)} ${f(y1 + oy * r1)}L${f(x0 + ox * r0)} ${f(y0 + oy * r0)}Z`
+    }
+    d += disc(P[i])
+  }
+  return d
+}
+
 /** Drop near-duplicate points (under ~0.15% of the page) so strokes stay small. */
 export function thinPoints(points, min = 0.0015) {
   const out = []
