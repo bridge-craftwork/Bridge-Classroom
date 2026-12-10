@@ -29,7 +29,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { blobUrl, strokePath } from '../../utils/stage.js'
+import { blobUrl, regionOf, strokePath } from '../../utils/stage.js'
 
 const props = defineProps({
   doc: { type: Object, default: null }, // { hash, kind, name, pages }
@@ -37,7 +37,9 @@ const props = defineProps({
   strokes: { type: Array, default: () => [] }, // this page's strokes
   live: { type: Array, default: () => [] }, // strokes being drawn (presenter)
   emptyText: { type: String, default: 'Nothing on screen yet' },
-  // The presenter's zoom: { z, cx, cy } (page-relative centre), or null = whole page.
+  // The presenter's view: the region { cx, cy, w, h } of the page they can see
+  // (page-relative centre and size), or { z, cx, cy } (a page-shaped region
+  // 1/z across), or null = whole page.
   view: { type: Object, default: null },
   // Ease between zoom updates (viewers, who get them ~20 a second).
   smooth: { type: Boolean, default: false },
@@ -55,28 +57,35 @@ const fit = ref({ w: 0, h: 0 })
 const error = ref('')
 const allStrokes = computed(() => [...props.strokes, ...props.live])
 
+// The region on show, page-relative: the presenter's, or the whole page.
+const region = computed(() => regionOf(props.view))
 const pageStyle = computed(() => ({ width: `${fit.value.w}px`, height: `${fit.value.h}px` }))
 
-// Zoom as a transform of the page's content (canvas, ink, drawing layer), so
-// page-relative coordinates stay page-relative at any zoom.
-const zoom = computed(() => Math.max(1, props.view?.z || 1))
+// The frame is shaped like the region (a landscape iPad's view is landscape)
+// and the page's content is scaled and moved behind it, so page-relative
+// coordinates stay page-relative at any zoom.
+const zoom = computed(() => 1 / region.value.w) // displayed page width ÷ frame width
 const contentStyle = computed(() => {
-  const v = props.view
-  if (!v || zoom.value <= 1) return {}
-  const { w, h } = fit.value
-  const z = zoom.value
-  return { transform: `translate(${w / 2 - v.cx * w * z}px, ${h / 2 - v.cy * h * z}px) scale(${z})` }
+  const r = region.value
+  if (r.w >= 1 && r.h >= 1) return {}
+  const fw = fit.value.w
+  const pw = fw * zoom.value // the page's width as displayed
+  const ph = pw * aspect.value
+  return { transform: `translate(${-(r.cx - r.w / 2) * pw}px, ${-(r.cy - r.h / 2) * ph}px) scale(${zoom.value})` }
 })
 
 function layout() {
   const el = box.value
   if (!el) return
+  const r = region.value
+  const shape = (aspect.value * r.h) / r.w // the frame's height ÷ width
   const bw = el.clientWidth
-  const bh = el.clientHeight || bw * aspect.value
-  const w = Math.min(bw, bh / aspect.value)
-  fit.value = { w: Math.floor(w), h: Math.floor(w * aspect.value) }
+  const bh = el.clientHeight || bw * shape
+  const w = Math.min(bw, bh / shape)
+  fit.value = { w: Math.floor(w), h: Math.floor(w * shape) }
   emit('size', fit.value)
 }
+watch(() => region.value.h / region.value.w, () => layout())
 
 // ── PDF (pdf.js, loaded on first use) ─────────────────────────────────
 let pdfjs = null
@@ -142,9 +151,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { ro?.disconnect(); renderTask.value?.cancel?.() })
 watch(() => [props.doc?.hash, props.page], () => renderPdf())
-// re-render for the new zoom once it settles
+// re-render, sharp, for a new zoom or frame (a turned iPad reshapes it) once it settles
 let zoomTimer = null
-watch(zoom, () => { clearTimeout(zoomTimer); zoomTimer = setTimeout(renderPdf, 180) })
+watch([zoom, () => fit.value.w], () => { clearTimeout(zoomTimer); zoomTimer = setTimeout(renderPdf, 180) })
 </script>
 
 <script>
