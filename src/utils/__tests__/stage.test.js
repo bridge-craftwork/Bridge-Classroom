@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_ZOOM, applyStageFrame, clampView, emptyStage, pinchView, strokePath, thinPoints, zoomAbout, regionOf, hasPressure, strokeOutline } from '../stage.js'
+import { MAX_ZOOM, applyStageFrame, clampView, emptyStage, pinchView, strokePath, thinPoints, zoomAbout, regionOf, hasPressure, smoothCentre, smoothRadii, strokeOutline } from '../stage.js'
 
 const doc = { hash: 'a'.repeat(64), kind: 'pdf', name: 'Lesson', pages: 4 }
 const stroke = (id) => ({ id, tool: 'pen', color: '#d32f2f', width: 0.004, points: [[0.1, 0.1], [0.2, 0.2]] })
@@ -93,11 +93,22 @@ describe('pressure strokes', () => {
     expect(hasPressure({ tool: 'pen', points: [[0.1, 0.1]] })).toBe(false)
     expect(hasPressure({ tool: 'highlighter', points: [[0.1, 0.1, 0.004]] })).toBe(false)
   })
-  it('outlines each point as a disc its width across, joined by bands', () => {
-    const d = strokeOutline([[0.1, 0.1, 0.002], [0.2, 0.1, 0.006]], 1000, 1000)
-    expect((d.match(/a/g) || []).length).toBe(4) // two discs, two arcs each
+  it('outlines the stroke as its two edges with round ends', () => {
+    const d = strokeOutline([[0.1, 0.1, 0.002], [0.2, 0.1, 0.002]], 1000, 1000)
+    expect((d.match(/a/g) || []).length).toBe(4) // a disc at each end, two arcs each
     expect(d).toContain('a1.00 1.00') // radius = half of 0.002 × 1000
-    expect(d).toContain('a3.00 3.00')
-    expect((d.match(/L/g) || []).length).toBe(3) // one band
+    expect(d).toMatch(/^M\d/) // the edges first, as one shape
+  })
+  it('smooths a wobbling width along the stroke', () => {
+    const P = Array.from({ length: 41 }, (_, i) => [i, 0, i % 2 ? 3.3 : 2.7])
+    const R = smoothRadii(P, 8)
+    for (const r of R.slice(5, -5)) expect(Math.abs(r - 3)).toBeLessThan(0.05)
+  })
+  it('fills a gap between far-apart points along a curve through them', () => {
+    const P = smoothCentre([[0, 0, 1], [20, 10, 1], [40, 0, 1]])
+    expect(P.length).toBeGreaterThan(10)
+    expect(P[0]).toEqual([0, 0, 1])
+    expect(P.at(-1)).toEqual([40, 0, 1])
+    expect(P.some(([x, y]) => Math.abs(x - 20) < 1e-9 && Math.abs(y - 10) < 1e-9)).toBe(true)
   })
 })
