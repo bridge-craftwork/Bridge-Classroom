@@ -75,36 +75,85 @@ export async function uploadBlob(code, fileOrBlob) {
   return j.hash
 }
 
+/**
+ * The sender keeps only the points a stroke's shape needs, so on a gentle
+ * curve they can be far apart, and joining them straight shows as facets
+ * (small bumps along both edges) once the class zooms in. Fill each gap with
+ * points on a centripetal Catmull-Rom curve through its neighbours (no
+ * overshoot when the spacing is uneven), the radius blended along, about
+ * every 2 units of the 1000-wide drawing.
+ */
+export function smoothCentre(P) {
+  if (P.length < 3) return P
+  const out = [P[0]]
+  const at = (i) => P[Math.max(0, Math.min(P.length - 1, i))]
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2)
+    const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+    const n = Math.min(16, Math.floor(len / 2))
+    const knot = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1e-6
+    const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3)
+    const lerp = (a, b, ta, tb, t) => [0, 1].map((k) => ((tb - t) * a[k] + (t - ta) * b[k]) / (tb - ta))
+    for (let j = 1; j <= n; j++) {
+      const t = t1 + ((t2 - t1) * j) / (n + 1)
+      const a1 = lerp(p0, p1, 0, t1, t), a2 = lerp(p1, p2, t1, t2, t), a3 = lerp(p2, p3, t2, t3, t)
+      const b1 = lerp(a1, a2, 0, t2, t), b2 = lerp(a2, a3, t1, t3, t)
+      const c = lerp(b1, b2, t1, t2, t)
+      out.push([c[0], c[1], p1[2] + ((p2[2] - p1[2]) * j) / (n + 1)])
+    }
+    out.push(p2)
+  }
+  return out
+}
+
 /** True when a stroke's points carry their own pen widths ([x, y, w]: pressure). */
 export const hasPressure = (s) => s.tool !== 'highlighter' && Array.isArray(s.points?.[0]) && s.points[0].length > 2
 
 /**
- * A pressure stroke as one filled shape: a disc at every point (its diameter
- * the pen's width there) joined to the next by the band between them. Every
- * piece winds the same way, so with the default nonzero fill they merge into
- * one solid stroke that thickens and thins as the pen pressed. SVG strokes
- * have one width, which flattened the presenter's pressure.
+ * A pressure stroke as one filled shape: both edges of the line, each the
+ * centre offset by the pen's half-width there, closed by round ends. The centre
+ * is filled in along a smooth curve and the width is smoothed along the
+ * stroke, so the edges come out smooth: pressure readings wobble a little from
+ * point to point, and drawing each point's own disc showed that as bumps.
+ * A disc is added at any sharp turn, where the inside edge folds over itself.
  */
 export function strokeOutline(points, w, h) {
-  const P = points.map(([x, y, pw]) => [x * w, y * h, Math.max(0.15, ((pw || 0.003) * w) / 2)])
+  const P = smoothCentre(points.map(([x, y, pw]) => [x * w, y * h, Math.max(0.15, ((pw || 0.003) * w) / 2)]))
   const f = (n) => n.toFixed(2)
   const disc = ([x, y, r]) => `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`
-  let d = disc(P[0])
-  for (let i = 1; i < P.length; i++) {
-    const [x0, y0, r0] = P[i - 1]
-    const [x1, y1, r1] = P[i]
-    const len = Math.hypot(x1 - x0, y1 - y0)
-    if (len > Math.abs(r1 - r0)) {
-      // the band touching both discs: outer tangents, for discs of different sizes
-      const ux = (x1 - x0) / len, uy = (y1 - y0) / len
-      const k = (r0 - r1) / len, m = Math.sqrt(1 - k * k)
-      const nx = k * ux - m * uy, ny = k * uy + m * ux // one side's normal
-      const ox = k * ux + m * uy, oy = k * uy - m * ux // the other side's
-      d += `M${f(x0 + nx * r0)} ${f(y0 + ny * r0)}L${f(x1 + nx * r1)} ${f(y1 + ny * r1)}L${f(x1 + ox * r1)} ${f(y1 + oy * r1)}L${f(x0 + ox * r0)} ${f(y0 + oy * r0)}Z`
-    }
-    d += disc(P[i])
+  if (P.length < 2) return disc(P[0])
+  // smooth over a few pen-widths: real pressure changes over much longer runs
+  const mid = [...P.map((p) => p[2])].sort((a, b) => a - b)[P.length >> 1]
+  const R = smoothRadii(P, Math.max(6, 8 * mid))
+  const L = [], Rt = []
+  for (let i = 0; i < P.length; i++) {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)]
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+    const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len
+    L.push(`${f(P[i][0] + nx * R[i])} ${f(P[i][1] + ny * R[i])}`)
+    Rt.push(`${f(P[i][0] - nx * R[i])} ${f(P[i][1] - ny * R[i])}`)
+  }
+  let d = `M${L.join('L')}L${Rt.reverse().join('L')}Z`
+  d += disc([P[0][0], P[0][1], R[0]]) + disc([P.at(-1)[0], P.at(-1)[1], R.at(-1)])
+  for (let i = 1; i < P.length - 1; i++) {
+    const ux = P[i][0] - P[i - 1][0], uy = P[i][1] - P[i - 1][1]
+    const vx = P[i + 1][0] - P[i][0], vy = P[i + 1][1] - P[i][1]
+    const turn = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy))
+    if (turn > 0.35) d += disc([P[i][0], P[i][1], R[i]])
   }
   return d
+}
+
+/** Each point's radius averaged with its neighbours' within `span` along the stroke (a triangle window). */
+export function smoothRadii(P, span) {
+  const s = [0]
+  for (let i = 1; i < P.length; i++) s.push(s[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]))
+  return P.map((_, i) => {
+    let sum = 0, wsum = 0
+    for (let j = i; j >= 0 && s[i] - s[j] <= span; j--) { const wt = 1 - (s[i] - s[j]) / span + 1e-6; sum += P[j][2] * wt; wsum += wt }
+    for (let j = i + 1; j < P.length && s[j] - s[i] <= span; j++) { const wt = 1 - (s[j] - s[i]) / span + 1e-6; sum += P[j][2] * wt; wsum += wt }
+    return sum / wsum
+  })
 }
 
 /** Drop near-duplicate points (under ~0.15% of the page) so strokes stay small. */
