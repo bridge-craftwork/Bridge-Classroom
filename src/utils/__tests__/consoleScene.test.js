@@ -1,0 +1,76 @@
+import { describe, it, expect } from 'vitest'
+import { buildPlan } from '@bridge-craftwork/bridge-components/core'
+import { consoleScene, consoleTable, tableName, resultText } from '../consoleScene.js'
+
+const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
+const human = (name) => ({ kind: 'human', name, connected: true })
+const bot = { kind: 'bot' }
+
+function lobbyTable(n, extra = {}) {
+  return {
+    table_id: `sess-t${n}`, board_no: 1, board_index: 1, phase: 'bidding', dealer: 'S', vulnerable: 'None',
+    deal: DEAL, auction: [], plays: [], next_to_act: 'S', tricks: { ns: 0, ew: 0 },
+    seats: { N: human('Cal'), E: bot, S: human('Ana'), W: bot }, ...extra,
+  }
+}
+
+const lobby = {
+  tables: [
+    lobbyTable(1, { auction: ['1C', '1S', '3C'], next_to_act: 'E' }),
+    lobbyTable(2, { phase: 'play', auction: ['1C', '1S', '3C', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'], plays: ['SK', 'S3', 'S7'], next_to_act: 'S' }),
+    lobbyTable(3, { phase: 'complete', auction: ['1C', '1S', '3C', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'], result: { contract: { made: 1 } } }),
+    lobbyTable(4, { deal: '' }),
+  ],
+  kibitzers: [{ sub: 'a', name: 'Ned', parked: false }, { sub: 'b', name: 'Ola', parked: true, table_id: 'sess-t2' }],
+}
+
+describe('consoleScene', () => {
+  it('names tables from their ids', () => {
+    expect(tableName('abc-t3')).toBe('Table 3')
+  })
+
+  it('reads results', () => {
+    expect(resultText({ contract: { made: -2 } })).toBe('Down 2')
+    expect(resultText({ contract: { made: 0 } })).toBe('Made exactly')
+    expect(resultText({ contract: { made: 1 } })).toBe('Made +1')
+    expect(resultText(null)).toBe('')
+  })
+
+  it('turns a lobby table into a tile, bots as Bot', () => {
+    const t = consoleTable(lobby.tables[1], { watchedId: 'sess-t2', waitingSec: 40 })
+    expect(t).toMatchObject({ name: 'Table 2', dealer: 'S', played: ['SK', 'S3', 'S7'], watched: true, waitingSec: 40 })
+    expect(t.names).toEqual({ N: 'Cal', E: 'Bot', S: 'Ana', W: 'Bot' })
+    expect(consoleTable(lobby.tables[2]).stage).toBe('review')
+    expect(consoleTable(lobby.tables[3])).toBeNull()
+  })
+
+  it('aliases names when asked', () => {
+    const t = consoleTable(lobby.tables[0], { alias: (n) => `x${n}` })
+    expect(t.names.N).toBe('xCal')
+  })
+
+  it('builds a scene the package can lay out, at every layout and density', () => {
+    const deck = { loaded: true, label: 'Opening Leads', board: 1, total: 24 }
+    for (const density of ['4-up', 'summary']) {
+      const scene = consoleScene(lobby, { deck, density })
+      expect(scene.tables).toHaveLength(3)
+      for (const layout of ['wide', 'standard', 'tall']) {
+        const plan = buildPlan(scene, { layout })
+        expect(plan.items.filter((i) => i.type === 'tilehead')).toHaveLength(3)
+        expect(plan.meta.density).toBe(density === 'summary' ? 'summary' : '4up')
+        const status = plan.panel.blocks.find((b) => b.type === 'status')
+        expect(status.cells.map((c) => c.code)).toEqual(['A-E', 'T1-S', '+1'])
+      }
+    }
+  })
+
+  it('puts the lobby in the panel and the switch in the bar', () => {
+    const scene = consoleScene(lobby, { density: 'summary' })
+    const tab = scene.panel.tabs.find((t) => t.id === 'lobby')
+    expect(tab.count).toBe(1)
+    expect(tab.lines).toEqual(['Ned — waiting', 'Ola — parked at Table 2'])
+    const seg = scene.chrome.right.find((p) => p.t === 'seg')
+    expect(seg.active).toBe('Summary')
+    expect(scene.chrome.left[1]).toMatchObject({ t: 'source', text: 'No deal loaded' })
+  })
+})

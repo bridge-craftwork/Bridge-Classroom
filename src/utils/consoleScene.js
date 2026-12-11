@@ -1,0 +1,164 @@
+// The teacher console's desk, as a bridge-components scene (the C1 console
+// design in bridge-gallery, src/core/console.js): one top bar, every table as
+// a tile (4-up or summary), and a side panel with the status grid and tabs.
+//
+// This file only turns the table service's `lobby` frame into that scene.
+// Drawing, tile geometry and the status grid all come from the package, so the
+// console looks exactly like the gallery's c1-console scenes.
+
+const SEATS = ['N', 'E', 'S', 'W']
+const DEAL_RE = /^[NESW]:\S+\s+\S+\s+\S+\s+\S+$/
+
+/** "abc-t3" → "Table 3". */
+export function tableName(tableId) {
+  const m = String(tableId || '').match(/-t(\d+)$/)
+  return m ? `Table ${m[1]}` : String(tableId)
+}
+
+/** Seat → the player's name, or "Bot" (drawn as a BOT plate). */
+function seatNames(t, alias) {
+  const names = {}
+  for (const s of SEATS) {
+    const occ = t.seats?.[s]
+    names[s] = occ && occ.kind === 'human' ? (alias ? alias(occ.name) : occ.name) : 'Bot'
+  }
+  return names
+}
+
+/** "Made +1" / "Down 2" / "Made exactly", from the service's result. */
+export function resultText(result) {
+  const made = result?.contract?.made
+  if (typeof made !== 'number') return ''
+  return made < 0 ? `Down ${-made}` : made === 0 ? 'Made exactly' : `Made +${made}`
+}
+
+/** One lobby table as a console tile; null while it has no deal to draw. */
+export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null } = {}) {
+  if (!t || !DEAL_RE.test(String(t.deal || '').trim())) return null
+  const out = {
+    name: tableName(t.table_id),
+    id: t.table_id,
+    board: t.board_no,
+    dealer: t.dealer || 'N',
+    vul: t.vulnerable || 'None',
+    deal: t.deal.trim(),
+    auction: t.auction || [],
+    played: t.plays || [],
+    names: seatNames(t, alias),
+    watched: t.table_id === watchedId,
+    waitingSec,
+  }
+  if (t.phase === 'complete') {
+    out.stage = 'review'
+    out.result = resultText(t.result)
+  }
+  return out
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/**
+ * The whole console scene.
+ *
+ * @param lobby   the latest `lobby` frame
+ * @param opts.deck       { loaded, label, board, total }
+ * @param opts.density    '4-up' | 'Summary' (the bar's switch)
+ * @param opts.watchedId  the table being watched full size
+ * @param opts.waiting    tableId → seconds the seat to act has been thinking
+ * @param opts.presenting true while something is on the stage
+ * @param opts.alias      name → display name (recording-safe aliases), or null
+ * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat }
+ */
+export function consoleScene(lobby, opts = {}) {
+  const deck = opts.deck || { loaded: false }
+  const density = String(opts.density || '').toLowerCase() === 'summary' ? 'Summary' : '4-up'
+  const tables = (lobby?.tables || [])
+    .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias }))
+    .filter(Boolean)
+  const kibitzers = lobby?.kibitzers || []
+  const waiting = kibitzers.filter((k) => !k.parked)
+  const parked = kibitzers.filter((k) => k.parked)
+  const name = (n) => (opts.alias ? opts.alias(n) : n)
+  const settings = opts.settings || {}
+
+  const chrome = {
+    left: [
+      { t: 'brand', text: '♠ Class' },
+      deck.loaded
+        ? { t: 'source', text: deck.label || 'Deal set', sub: `Board ${deck.board} of ${deck.total}` }
+        : { t: 'source', text: 'No deal loaded', sub: 'Pick a deal source' },
+      { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
+      { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
+      { t: 'button', text: deck.loaded ? 'Deal source…' : 'Load deal source…', id: 'change-source' },
+    ],
+    right: [
+      { t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density },
+      { t: 'button', text: opts.presenting ? '📽 Presenting' : '📽 Present', style: opts.presenting ? 'primary' : undefined, id: 'present', title: 'Show a PDF and your ink on every student’s page' },
+      { t: 'button', text: opts.copied ? 'Link copied ✓' : '🔗 Class link', id: 'copy-link', title: 'Copy the class link for students' },
+      { t: 'button', text: 'End', style: 'danger', id: 'end', title: 'End the class session' },
+    ],
+    lines: { standard: 2 },
+  }
+
+  const lobbyLines = [
+    ...waiting.map((k) => `${name(k.name)} — waiting`),
+    ...parked.map((k) => `${name(k.name)} — parked at ${tableName(k.table_id)}`),
+  ]
+  const tabs = [
+    {
+      id: 'lobby', label: 'Lobby', count: waiting.length,
+      lines: lobbyLines.length ? lobbyLines : ['Nobody in the lobby.'],
+      buttons: [
+        { id: 'seat-waiting', label: waiting.length ? `Seat waiting students (${waiting.length})` : 'Seat waiting students', style: waiting.length ? 'primary' : undefined },
+        { id: 'wait-to-seat', label: settings.waitToSeat ? '☑ Wait to seat' : '☐ Wait to seat' },
+      ],
+    },
+    {
+      id: 'source', label: 'Source', title: deck.loaded ? deck.label || 'Deal set' : 'No deal loaded',
+      lines: deck.loaded
+        ? [`Board ${deck.board} of ${deck.total}`, `${plural(tables.filter((t) => t.stage === 'review').length, 'table')} finished`]
+        : ['Load a deal source to deal onto every table.'],
+      buttons: [{ id: 'change-source', label: deck.loaded ? 'Change…' : 'Load…', style: deck.loaded ? undefined : 'primary' }],
+    },
+    {
+      id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
+      act: 'seatpolicy',
+      options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
+      buttons: [
+        { id: 'add-table', label: '+ Add a table' },
+        { id: 'spawn', label: '🧪 Spawn test students' },
+      ],
+    },
+    {
+      id: 'bots', label: 'Bots', title: 'Bots',
+      act: 'botmode',
+      options: BOT_MODES.map((b) => ({ label: b.label, value: b.key, on: settings.botMode === b.key })),
+      buttons: [{ id: 'pause-bots', label: settings.botsPaused ? '▶ Resume bots' : '⏸ Pause bots', style: settings.botsPaused ? 'primary' : undefined }],
+    },
+  ]
+
+  return {
+    kind: 'console',
+    // every table plays the same board in lockstep; one off it is flagged
+    board: tables[0]?.board,
+    orientation: 'compass',
+    density: density === 'Summary' ? 'summary' : '4up',
+    chrome,
+    tables,
+    panel: { tabs },
+  }
+}
+
+export const SEAT_POLICIES = [
+  { key: 'first_free', label: 'Fill all seats (S,W,N,E)' },
+  { key: 'one_per_south', label: 'One per table (S)' },
+  { key: 'two_per_ns', label: 'Two per table (N/S)' },
+  { key: 'pairs_ns', label: 'Pairs together (N/S)' },
+  { key: 'manual', label: 'Manual — I seat everyone' },
+]
+export const BOT_MODES = [
+  { key: 'rules', label: 'Rulebot (instant)' },
+  { key: 'real', label: 'CardBot (slower, stronger)' },
+  { key: 'random', label: 'Random (testing)' },
+  { key: 'slow', label: 'Rulebot, human-paced' },
+]

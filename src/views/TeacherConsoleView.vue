@@ -1,5 +1,5 @@
 <template>
-  <div class="tc-page">
+  <div class="tc-page" :class="{ 'tc-page-desk': hasSession }">
     <!-- Gate: needs a signed-in (teacher) user -->
     <div v-if="!currentUser" class="tc-card tc-gate">
       <h2>Teacher console</h2>
@@ -7,158 +7,81 @@
         <a href="#/">main app</a> and sign in first.</p>
     </div>
 
-    <template v-else>
-      <!-- Header: Start / End / Copy class link, state-driven -->
-      <div class="tc-header">
-        <div class="tc-header-left">
-          <h2 class="tc-title">Teacher console</h2>
-          <span v-if="hasSession" class="tc-conn" :class="'tc-conn-' + connectionStatus">{{ connectionStatus }}</span>
-        </div>
-        <!-- Header actions only once a class is live; the Start button lives in
-             the no-session card below (so there's just one Start). -->
-        <div v-if="hasSession" class="tc-header-right">
-          <!-- The stage: show a PDF + ink from lesson-stage / the browser presenter on every student's page -->
-          <button class="tc-btn" :class="{ 'tc-btn-primary': !!stage.doc }" @click="openPresent">
-            {{ stage.doc ? '📽 Presenting' : '📽 Present' }}
-          </button>
-          <button class="tc-btn tc-btn-danger" @click="endSession">End session</button>
-          <button
-            class="tc-btn"
-            :disabled="!shareUrl"
-            :title="shareUrl || 'Generating your class link…'"
-            @click="copyShareUrl"
-          >
-            {{ copied ? 'Link copied ✓' : '🔗 Copy class link' }}
-          </button>
-        </div>
-      </div>
-
-      <!-- No open session → Start home state -->
-      <div v-if="!hasSession" class="tc-card tc-start">
-        <p v-if="resolving" class="tc-muted">Checking for an open class…</p>
-        <template v-else>
-          <h3>No class in session</h3>
-          <p class="tc-muted">
-            Start a session, then share the class link. Tables appear as students
-            arrive — or add them yourself for testing.
-          </p>
-          <button class="tc-btn tc-btn-primary tc-start-btn" :disabled="starting" @click="startSession">
-            {{ starting ? 'Starting…' : 'Start session' }}
-          </button>
-          <p v-if="startError" class="tc-error">{{ startError }}</p>
-        </template>
-      </div>
-
-      <!-- Live session -->
+    <!-- No open session → Start home state -->
+    <div v-else-if="!hasSession" class="tc-card tc-start">
+      <h2 class="tc-title">Teacher console</h2>
+      <p v-if="resolving" class="tc-muted">Checking for an open class…</p>
       <template v-else>
-      <p v-if="!lobby" class="tc-muted">Connecting to the session…</p>
-
-      <!-- Deal source + lockstep board navigation (Shark control panel) -->
-      <div v-if="lobby" class="tc-deal-bar">
-        <div class="tc-deal-status">
-          <template v-if="deck.loaded">
-            <strong class="tc-deal-label">{{ deck.label || 'Deal set' }}</strong>
-            <span class="tc-muted">board {{ deck.board }} of {{ deck.total }}</span>
-          </template>
-          <span v-else class="tc-muted">No deal loaded — pick a source to deal onto every table →</span>
-        </div>
-        <div class="tc-deal-actions">
-          <button
-            class="tc-btn tc-btn-small"
-            :disabled="!deck.loaded || deck.board <= 1 || !connected"
-            title="Back every table up one board"
-            @click="console_.prevBoard()"
-          >‹ Prev</button>
-          <button
-            class="tc-btn tc-btn-small"
-            :disabled="!deck.loaded || deck.board >= deck.total || !connected"
-            title="Advance every table one board"
-            @click="console_.nextBoard()"
-          >Next ›</button>
-          <span class="tc-goto">
-            Go to
-            <input
-              v-model.number="gotoInput"
-              type="number"
-              min="1"
-              :max="deck.total || 1"
-              class="tc-goto-input"
-              :disabled="!deck.loaded || !connected"
-            />
-            <button class="tc-btn tc-btn-small" :disabled="!deck.loaded || !connected" @click="doGoto">Go</button>
-          </span>
-          <button class="tc-btn tc-btn-primary" :disabled="!connected" @click="showPicker = true">
-            {{ deck.loaded ? 'Change deal source…' : 'Load deal source…' }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Class management: waiting room + dynamic tables (Shark model) -->
-      <div v-if="lobby" class="tc-class-bar">
-        <div class="tc-class-left">
-          <label class="tc-wait" :title="'Hold arriving students in the lobby until you seat them'">
-            <input type="checkbox" :checked="waitToSeat" @change="toggleWaitToSeat" />
-            Wait to seat
-          </label>
-          <button
-            class="tc-btn tc-btn-primary tc-btn-small"
-            :disabled="!waiting.length || !connected"
-            :title="waiting.length ? 'Seat everyone waiting in the lobby' : 'Nobody is waiting'"
-            @click="console_.seatStudents()"
-          >
-            Seat students<template v-if="waiting.length"> ({{ waiting.length }})</template>
-          </button>
-        </div>
-        <div class="tc-class-right">
-          <span class="tc-muted">{{ lobby.tables.length }} table{{ lobby.tables.length === 1 ? '' : 's' }}</span>
-          <span class="tc-goto">
-            <input v-model.number="addCount" type="number" min="1" max="20" class="tc-goto-input" :disabled="!connected" />
-            <button class="tc-btn tc-btn-small" :disabled="!connected" title="Add empty tables (fill with bots for testing)" @click="doAddTables">
-              + Add tables
-            </button>
-          </span>
-          <span class="tc-goto tc-spawn" title="Testing: open N tabs that each join as a student (allow pop-ups)">
-            <input v-model.number="spawnCount" type="number" min="1" max="32" class="tc-goto-input" :disabled="!shareUrl" />
-            <button class="tc-btn tc-btn-small" :disabled="!shareUrl" @click="spawnStudents">
-              🧪 Spawn students
-            </button>
-          </span>
-        </div>
-      </div>
-
-      <!-- Session settings: auto-seat shape + bot backend + pause (Phase 3.2) -->
-      <div v-if="lobby" class="tc-settings-bar">
-        <label class="tc-setting">
-          Seating
-          <select
-            class="tc-select-sm"
-            :value="settings.seatPolicy"
-            :disabled="!connected"
-            @change="console_.setSeatPolicy($event.target.value)"
-          >
-            <option v-for="p in SEAT_POLICIES" :key="p.key" :value="p.key">{{ p.label }}</option>
-            <option v-if="settings.seatPolicy === 'custom'" value="custom" disabled>Custom</option>
-          </select>
-        </label>
-        <label class="tc-setting">
-          Bots
-          <select
-            class="tc-select-sm"
-            :value="settings.botMode"
-            :disabled="!connected"
-            @change="console_.setBotMode($event.target.value)"
-          >
-            <option v-for="b in BOT_MODES" :key="b.key" :value="b.key">{{ b.label }}</option>
-          </select>
-        </label>
-        <button
-          class="tc-btn tc-btn-small"
-          :class="{ 'tc-btn-primary': settings.botsPaused }"
-          :disabled="!connected"
-          @click="console_.pauseBots(!settings.botsPaused)"
-        >
-          {{ settings.botsPaused ? '▶ Resume bots' : '⏸ Pause bots' }}
+        <h3>No class in session</h3>
+        <p class="tc-muted">
+          Start a session, then share the class link. Tables appear as students
+          arrive — or add them yourself for testing.
+        </p>
+        <button class="tc-btn tc-btn-primary tc-start-btn" :disabled="starting" @click="startSession">
+          {{ starting ? 'Starting…' : 'Start session' }}
         </button>
+        <p v-if="startError" class="tc-error">{{ startError }}</p>
+      </template>
+    </div>
+
+    <!-- Live session: the C1 console design (bridge-gallery's c1-console scenes):
+         one top bar, every table as a tile, the status grid and tabs at the side. -->
+    <template v-else>
+      <div ref="deskBox" class="tc-desk">
+        <p v-if="!lobby" class="tc-muted tc-connecting">Connecting to the session… <span class="tc-conn" :class="'tc-conn-' + connectionStatus">{{ connectionStatus }}</span></p>
+        <BridgeScene
+          v-else
+          :scene="scene"
+          :layout="layout"
+          :width="deskSize.w"
+          :height="deskSize.h"
+          @event="onDeskEvent"
+        />
+        <p v-if="lobby && !scene.tables.length" class="tc-desk-empty">
+          No tables yet. They appear as students arrive; for testing, use Tables → + Add a table.
+        </p>
+        <span v-if="lobby && !connected" class="tc-conn tc-conn-float" :class="'tc-conn-' + connectionStatus">{{ connectionStatus }}</span>
+      </div>
+
+      <!-- Something the design has that isn't built yet -->
+      <div v-if="notice" class="tc-notice" @click="notice = ''">{{ notice }}</div>
+
+      <!-- A table's Claim: the director's ruling (Claimable / Makable / All) -->
+      <div v-if="claimTable" class="tc-modal-backdrop" @click.self="claimTableId = null">
+        <div class="tc-card tc-pop">
+          <TeacherClaimMenu
+            :t="claimTable"
+            :name="tableName(claimTable.table_id)"
+            @claim="(c) => doClaimRuling(claimTable.table_id, c)"
+            @close="claimTableId = null"
+          />
+        </div>
+      </div>
+
+      <!-- A nameplate: boot a player, or seat someone from the lobby in a bot's seat -->
+      <div v-if="menuTable" class="tc-modal-backdrop" @click.self="menu = null">
+        <div class="tc-card tc-pop tc-seat-menu">
+          <template v-if="isHuman(menuTable, menu.seat)">
+            <div class="tc-menu-title">{{ tableName(menuTable.table_id) }} · {{ menu.seat }} — {{ menuTable.seats[menu.seat].name }}</div>
+            <button class="tc-btn tc-btn-small" @click="doBoot(menuTable.table_id, menu.seat)">Boot to the lobby</button>
+            <p class="tc-menu-hint">Booted players keep watching; seat them again from here. (Moving a player = boot, then seat.)</p>
+          </template>
+          <template v-else>
+            <div class="tc-menu-title">{{ tableName(menuTable.table_id) }} · {{ menu.seat }} (bot)</div>
+            <template v-if="kibitzers.length">
+              <button
+                v-for="k in kibitzers"
+                :key="k.sub"
+                class="tc-btn tc-btn-small"
+                @click="doAssign(menuTable.table_id, menu.seat, k.sub)"
+              >
+                Seat {{ k.name }}
+              </button>
+            </template>
+            <p v-else class="tc-menu-hint">Nobody in the lobby to seat here; the seat stays a bot.</p>
+          </template>
+          <button class="tc-btn tc-btn-small" @click="menu = null">Close</button>
+        </div>
       </div>
 
       <!-- Present: pairing code for lesson-stage / the browser presenter, and what's on stage -->
@@ -200,104 +123,14 @@
         </div>
       </div>
 
-      <!-- Live multi-table monitor -->
-      <div v-if="lobby" class="tc-grid">
-        <div
-          v-for="t in lobby.tables"
-          :key="t.table_id"
-          class="tc-panel"
-          :class="{ 'tc-table-watched': t.table_id === kibitzTableId }"
-        >
-          <MiniTable
-            :t="t"
-            :name="tableName(t.table_id)"
-            :loaded="deck.loaded"
-            @kibitz="watchTable(t.table_id)"
-            @advance="console_.forceAdvance(t.table_id)"
-            @claim="claimTableId = claimTableId === t.table_id ? null : t.table_id"
-            @seat-click="(seat) => toggleMenu(t.table_id, seat)"
-          />
-
-          <!-- Teacher's claim (Claimable / Makable / All), a director's ruling -->
-          <TeacherClaimMenu
-            v-if="claimTableId === t.table_id && t.phase === 'play'"
-            :t="t"
-            :name="tableName(t.table_id)"
-            @claim="(c) => doClaimRuling(t.table_id, c)"
-            @close="claimTableId = null"
-          />
-
-          <!-- Seat action menu -->
-          <div v-if="menu && menu.tableId === t.table_id" class="tc-menu">
-            <template v-if="isHuman(t, menu.seat)">
-              <div class="tc-menu-title">
-                {{ menu.seat }} — {{ t.seats[menu.seat].name }}
-              </div>
-              <button class="tc-btn tc-btn-small" @click="doBoot(t.table_id, menu.seat)">
-                Boot to kibitzer
-              </button>
-              <p class="tc-menu-hint">
-                Booted players keep watching; assign them a new seat from the
-                kibitzer list. (Moving a seated player = boot, then assign.)
-              </p>
-            </template>
-            <template v-else>
-              <div class="tc-menu-title">Seat {{ menu.seat }} (bot)</div>
-              <template v-if="lobby.kibitzers.length">
-                <button
-                  v-for="k in lobby.kibitzers"
-                  :key="k.sub"
-                  class="tc-btn tc-btn-small"
-                  @click="doAssign(t.table_id, menu.seat, k.sub)"
-                >
-                  Seat {{ k.name }}
-                </button>
-              </template>
-              <p v-else class="tc-menu-hint">
-                No unseated players to assign — the seat stays a bot.
-              </p>
-            </template>
-          </div>
-
-        </div>
-
-        <!-- Lobby roster: waiting (auto-fill eligible) + parked (benched) -->
-        <div class="tc-table tc-kibitzers">
-          <div class="tc-table-head">
-            <span class="tc-table-name">Lobby</span>
-            <span class="tc-tag">{{ kibitzers.length }}</span>
-          </div>
-          <template v-if="waiting.length">
-            <div class="tc-kib-group">Waiting to seat</div>
-            <ul class="tc-kib-list">
-              <li v-for="k in waiting" :key="k.sub">{{ k.name }}</li>
-            </ul>
-          </template>
-          <template v-if="parked.length">
-            <div class="tc-kib-group">Parked (won't auto-seat)</div>
-            <ul class="tc-kib-list tc-kib-parked">
-              <li v-for="k in parked" :key="k.sub">
-                {{ k.name }} <span class="tc-muted">· {{ tableName(k.table_id) }}</span>
-              </li>
-            </ul>
-          </template>
-          <p v-if="!kibitzers.length" class="tc-muted">Nobody in the lobby yet.</p>
-        </div>
-      </div>
-
-      <p v-if="lobby && !lobby.tables.length" class="tc-muted tc-empty-note">
-        No tables yet — they'll appear as students file in (or use “Add tables” to make some for testing).
-      </p>
-
-      <!-- Kibitz panel: full read-only table view over the same socket -->
+      <!-- Watch full size: the table as its players see it, over the same socket -->
       <div v-if="kibitzTableId" class="tc-kibitz-panel">
         <div class="tc-kibitz-bar">
           <span class="tc-table-name">Watching {{ tableName(kibitzTableId) }}</span>
-          <button class="tc-btn tc-btn-small" @click="stopWatching">Stop watching</button>
+          <button class="tc-btn tc-btn-small" @click="stopWatching">‹ Back to all tables</button>
         </div>
         <UnifiedTable server @exit="stopWatching" />
       </div>
-      </template>
     </template>
   </div>
 </template>
@@ -315,7 +148,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useStage } from '../composables/useStage.js'
 import StageView from '../components/stage/StageView.vue'
 import UnifiedTable from './BiddingPracticeView.vue'
-import MiniTable from '../components/table/MiniTable.vue'
+import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
+import '@bridge-craftwork/bridge-components/css'
+import { consoleScene, tableName } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
@@ -327,7 +162,6 @@ import { testStudentName } from '../utils/testStudents.js'
 import { buildInviteUrl } from '../utils/inviteUrl.js'
 
 const API_KEY = import.meta.env.VITE_API_KEY || ''
-const SEAT_ORDER = ['N', 'E', 'S', 'W']
 
 // ── The stage (Present) ──
 const { stage, pair, endStage } = useStage()
@@ -361,21 +195,111 @@ function doClaimRuling(tableId, { seat, tricks, playsSeen }) {
 const { lobby, deck, settings, kibitzTableId } = console_
 const currentUser = userStore.currentUser
 
-const SEAT_POLICIES = [
-  { key: 'first_free', label: 'Fill all seats (S,W,N,E)' },
-  { key: 'one_per_south', label: 'One per table (S)' },
-  { key: 'two_per_ns', label: 'Two per table (N/S)' },
-  { key: 'pairs_ns', label: 'Pairs together (N/S)' },
-  { key: 'manual', label: 'Manual — I seat everyone' },
-]
-const BOT_MODES = [
-  { key: 'rules', label: 'Rulebot (instant)' },
-  { key: 'real', label: 'CardBot (slower, stronger)' },
-  { key: 'random', label: 'Random (testing)' },
-  { key: 'slow', label: 'Rulebot, human-paced' },
-]
-
 const connected = computed(() => connectionStatus.value === 'connected')
+
+// ── The desk: the C1 console design, drawn by bridge-components ──────────────
+// A fixed canvas scaled to the window: Wide (16:9), Standard (3:2) or Tall
+// (3:4), whichever matches the window's shape (bridge-gallery README).
+const deskBox = ref(null)
+const deskSize = ref({ w: 1600, h: 900 })
+const layout = computed(() => {
+  const r = deskSize.value.w / Math.max(1, deskSize.value.h)
+  return r >= 1.62 ? 'wide' : r >= 1.1 ? 'standard' : 'tall'
+})
+let deskObserver = null
+watch(deskBox, (el) => {
+  deskObserver?.disconnect()
+  if (!el) return
+  deskObserver = new ResizeObserver(([e]) => {
+    deskSize.value = { w: Math.floor(e.contentRect.width), h: Math.floor(e.contentRect.height) }
+  })
+  deskObserver.observe(el)
+})
+const density = ref('4-up')
+
+// How long each table's seat to act has been thinking: the clock restarts
+// whenever the table moves (a call, a card, a new board).
+const now = ref(Date.now())
+const moved = new Map() // tableId → { sig, at }
+let clock = null
+const waitingSecs = computed(() => {
+  const out = {}
+  for (const t of lobby.value?.tables || []) {
+    const sig = `${t.board_index}|${(t.auction || []).length}|${(t.plays || []).length}|${t.next_to_act}`
+    const m = moved.get(t.table_id)
+    if (!m || m.sig !== sig) moved.set(t.table_id, { sig, at: now.value })
+    out[t.table_id] = t.phase === 'complete' || !t.next_to_act ? 0 : Math.floor((now.value - moved.get(t.table_id).at) / 1000)
+  }
+  return out
+})
+
+const scene = computed(() => consoleScene(lobby.value, {
+  deck: deck.value,
+  density: density.value,
+  watchedId: kibitzTableId.value,
+  waiting: waitingSecs.value,
+  presenting: !!stage.value.doc,
+  copied: copied.value,
+  settings: { ...settings.value, waitToSeat: waitToSeat.value },
+}))
+const byName = (name) => (lobby.value?.tables || []).find((t) => tableName(t.table_id) === name) || null
+const claimTable = computed(() => (lobby.value?.tables || []).find((t) => t.table_id === claimTableId.value && t.phase === 'play') || null)
+const menuTable = computed(() => (menu.value && (lobby.value?.tables || []).find((t) => t.table_id === menu.value.tableId)) || null)
+
+// What the design shows that the table service can't do yet.
+const notice = ref('')
+let noticeTimer = null
+function notYet(what) {
+  notice.value = `${what}: not built yet.`
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { notice.value = '' }, 3500)
+}
+
+function onDeskEvent(ev) {
+  const t = ev.table ? byName(ev.table) : null
+  switch (ev.type) {
+    case 'action':
+      return onAction(ev.id, t)
+    case 'desklayout':
+      density.value = ev.value
+      return
+    case 'seatpolicy':
+      return console_.setSeatPolicy(ev.value)
+    case 'botmode':
+      return console_.setBotMode(ev.value)
+    case 'claim':
+      if (t) claimTableId.value = t.table_id
+      return
+    case 'seat':
+      if (t) menu.value = { tableId: t.table_id, seat: ev.seat }
+      return
+    case 'card':
+      return notYet('Playing a card for a table')
+    case 'call':
+      return notYet('Bidding for a table')
+  }
+}
+
+function onAction(id, t) {
+  if (!connected.value && !['present', 'copy-link', 'end'].includes(id)) return notYet('Not connected')
+  switch (id) {
+    case 'prev': return deck.value.loaded && deck.value.board > 1 && console_.prevBoard()
+    case 'next': return deck.value.loaded && deck.value.board < deck.value.total && console_.nextBoard()
+    case 'change-source': showPicker.value = true; return
+    case 'present': return openPresent()
+    case 'copy-link': return copyShareUrl()
+    case 'end': return endSession()
+    case 'seat-waiting': return console_.seatStudents()
+    case 'wait-to-seat': return toggleWaitToSeat()
+    case 'add-table': return console_.addTables(1)
+    case 'spawn': return spawnStudents()
+    case 'pause-bots': return console_.pauseBots(!settings.value.botsPaused)
+    case 'watch': return t && watchTable(t.table_id)
+    case 'restart': return notYet('Restarting a table’s deal')
+    case 'undo': return notYet('Undo for a table')
+    case 'take-over': case 'release': case 'sync-here': return notYet('Taking over a table')
+  }
+}
 
 // The console IS the teacher home: it holds an open session or offers Start.
 const sessionId = ref(route.params.sessionId || null)
@@ -389,7 +313,6 @@ const menu = ref(null) // { tableId, seat } — the open seat-action menu
 // ── Runtime deal source + lockstep board nav (roadmap §Phase 3.1) ──────────
 const showPicker = ref(false)
 const loadError = ref('')
-const gotoInput = ref(1)
 const pickerAllow = computed(() => ({
   tabs: ['favorites', 'scenarios', 'curated', 'clubgames', 'library', 'pbn', 'random', 'history'],
   options: ['fresh'],
@@ -408,23 +331,11 @@ async function onLoadSource(selection) {
   }
 }
 
-function doGoto() {
-  const n = Number(gotoInput.value)
-  if (!deck.value.loaded || !n) return
-  console_.gotoBoard(Math.max(1, Math.min(n, deck.value.total)))
-}
-
 // ── Class management: waiting room + dynamic tables (roadmap §Phase 3.2) ────
-const addCount = ref(1)
 const waitToSeat = computed(() => !!lobby.value?.wait_to_seat)
 const kibitzers = computed(() => lobby.value?.kibitzers || [])
-const waiting = computed(() => kibitzers.value.filter((k) => !k.parked))
-const parked = computed(() => kibitzers.value.filter((k) => k.parked))
 function toggleWaitToSeat() {
   console_.setWaitToSeat(!waitToSeat.value)
-}
-function doAddTables() {
-  console_.addTables(Math.max(1, Math.min(Number(addCount.value) || 1, 20)))
 }
 
 // Testing: open N tabs that each join as a distinct student (?student=<name>),
@@ -442,26 +353,8 @@ function spawnStudents() {
   }
 }
 
-function tableName(tableId) {
-  const m = String(tableId || '').match(/-t(\d+)$/)
-  return m ? `Table ${m[1]}` : String(tableId)
-}
-
 function isHuman(t, seat) {
   return t.seats?.[seat]?.kind === 'human'
-}
-
-function seatName(t, seat) {
-  const occ = t.seats?.[seat]
-  return occ && occ.kind === 'human' ? occ.name : 'Bot'
-}
-
-function isMenuOpen(tableId, seat) {
-  return !!menu.value && menu.value.tableId === tableId && menu.value.seat === seat
-}
-
-function toggleMenu(tableId, seat) {
-  menu.value = isMenuOpen(tableId, seat) ? null : { tableId, seat }
 }
 
 function doBoot(tableId, seat) {
@@ -616,6 +509,7 @@ watch(
 )
 
 onMounted(() => {
+  clock = setInterval(() => { now.value = Date.now() }, 1000)
   userStore.initialize()
   if (sessionId.value) {
     fetchHostCode()
@@ -627,6 +521,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearInterval(clock)
+  clearTimeout(noticeTimer)
+  deskObserver?.disconnect()
   table.leave()
   console_.detach()
 })
@@ -856,9 +753,10 @@ onBeforeUnmount(() => {
 .tc-kib-list li { margin: 3px 0; }
 
 .tc-kibitz-panel {
-  margin-top: 18px;
-  border: 2px solid #1d9e75;
-  border-radius: 12px;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
   background: #fdfdfb;
 }
 .tc-kibitz-bar {
@@ -868,4 +766,20 @@ onBeforeUnmount(() => {
   padding: 10px 16px;
   border-bottom: 1px solid #e0e0e0;
 }
+
+/* The live desk fills the window; the scene scales its fixed canvas to fit. */
+.tc-page-desk { max-width: none; padding: 0; height: 100vh; height: 100dvh; overflow: hidden; background: #1f3a2c; }
+.tc-desk { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.tc-connecting { color: #dfe8e2; }
+.tc-desk-empty {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
+  max-width: 420px; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.35);
+  padding: 14px 18px; border-radius: 10px; font-size: 15px; pointer-events: none;
+}
+.tc-conn-float { position: absolute; left: 12px; bottom: 10px; background: #fff; padding: 3px 10px; border-radius: 12px; }
+.tc-notice {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 70;
+  background: #333; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; cursor: pointer;
+}
+.tc-pop { margin: 10vh auto 0; max-width: 420px; display: grid; gap: 8px; padding: 18px; }
 </style>

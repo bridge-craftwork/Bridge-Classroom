@@ -1,0 +1,80 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { ref, computed } from 'vue'
+
+// The console's desk: a live session's lobby frame drawn as the C1 console
+// design (bridge-components), and clicks on it turned into teacher messages.
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRoute: () => ({ params: { sessionId: 'sess' }, query: {} }),
+}))
+
+const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
+const lobby = ref({
+  tables: [
+    { table_id: 'sess-t1', board_no: 1, board_index: 1, phase: 'bidding', dealer: 'S', vulnerable: 'None', deal: DEAL, auction: ['1C'], plays: [], next_to_act: 'W', tricks: { ns: 0, ew: 0 }, seats: { N: { kind: 'human', name: 'Cal' }, E: { kind: 'bot' }, S: { kind: 'human', name: 'Ana' }, W: { kind: 'bot' } } },
+  ],
+  kibitzers: [{ sub: 'k1', name: 'Ned', parked: false }],
+})
+const calls = []
+const record = (name) => (...a) => { calls.push([name, ...a]); return true }
+
+vi.mock('../../composables/useTeacherConsole.js', () => ({
+  useTeacherConsole: () => ({
+    lobby,
+    deck: computed(() => ({ loaded: true, label: 'Opening Leads', board: 1, total: 24 })),
+    settings: computed(() => ({ seatPolicy: 'first_free', botMode: 'rules', botsPaused: false })),
+    kibitzTableId: ref(null),
+    attach: () => {}, detach: () => {},
+    nextBoard: record('next'), prevBoard: record('prev'), seatStudents: record('seat'),
+    setSeatPolicy: record('policy'), setBotMode: record('bots'), addTables: record('add'),
+    kibitz: record('kibitz'), stopKibitz: () => {}, setWaitToSeat: record('wait'), pauseBots: record('pause'),
+    boot: record('boot'), assignSeat: record('assign'), claimRuling: record('claim'), loadBoards: record('load'),
+  }),
+}))
+vi.mock('../../composables/useRemoteTable.js', () => ({
+  useRemoteTable: () => ({ connectionStatus: ref('connected'), sessionClosed: ref(false), join: () => {}, leave: () => {} }),
+}))
+vi.mock('../../composables/useUserStore.js', () => ({
+  useUserStore: () => ({ currentUser: ref({ id: 'teacher' }), initialize: () => {} }),
+}))
+vi.mock('../../composables/useStage.js', () => ({
+  useStage: () => ({ stage: ref({ doc: null, strokes: {} }), pair: async () => '123456', endStage: () => {} }),
+}))
+vi.mock('../../composables/useDealSourceResolver.js', () => ({ useDealSourceResolver: () => ({ materialize: async () => ({}) }) }))
+
+beforeEach(() => {
+  calls.length = 0
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+})
+
+async function mountConsole() {
+  const View = (await import('../TeacherConsoleView.vue')).default
+  const w = mount(View, { global: { stubs: { UnifiedTable: true, DealSourcePicker: true, StageView: true, TeacherClaimMenu: true } } })
+  await flushPromises()
+  return w
+}
+
+describe('teacher console desk', () => {
+  it('draws every table as a tile with the status grid', async () => {
+    const w = await mountConsole()
+    expect(w.find('.bg-tilehead').text()).toContain('Table 1')
+    expect(w.find('.statusgrid').text()).toContain('A-W')
+    expect(w.find('.bg-chrome').text()).toContain('Opening Leads')
+    w.unmount()
+  }, 20_000)
+
+  it('turns clicks into teacher messages', async () => {
+    const w = await mountConsole()
+    await w.find('[data-act="action"][data-id="next"]').trigger('click')
+    await w.find('[data-act="action"][data-id="seat-waiting"]').trigger('click')
+    // the seat menu: a bot's nameplate offers the lobby's students
+    await w.find('.bg-label[data-seat="E"]').trigger('click')
+    const seatNed = w.findAll('.tc-seat-menu button').find((b) => b.text() === 'Seat Ned')
+    await seatNed.trigger('click')
+    expect(calls).toEqual([['next'], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    w.unmount()
+  }, 20_000)
+})
