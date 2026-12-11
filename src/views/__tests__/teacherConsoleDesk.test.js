@@ -100,6 +100,23 @@ describe('teacher console desk', () => {
     w.unmount()
   }, 20_000)
 
+  it('the teacher can peek at the other side without moving the class', async () => {
+    stage.value = { ...stage.value, presenter: true, focus: 'present' }
+    const w = await mountConsole()
+    expect(w.find('.tc-stage').attributes('style') || '').not.toContain('display: none')
+    await w.find('[data-act="action"][data-id="peek"]').trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([]) // nothing sent: the class stays on the stage
+    const st = w.find('.tc-stage')
+    expect(!st.exists() || st.attributes('style').includes('display: none')).toBe(true)
+    expect(w.find('.bg-chrome').text()).toContain('Back to the stage')
+    // switching the class ends the peek
+    await w.find('[data-act="deskmode"][data-value="tables"]').trigger('click')
+    await flushPromises()
+    expect(w.find('.bg-chrome').text()).not.toContain('Back to')
+    w.unmount()
+  }, 20_000)
+
   it('mirrors the iPad when lesson-stage is presenting', async () => {
     stage.value = { ...stage.value, presenter: true, focus: 'present' }
     const w = await mountConsole()
