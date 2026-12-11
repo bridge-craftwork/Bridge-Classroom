@@ -43,6 +43,12 @@ function pair() {
   })
 }
 
+/** Console: send the whole class to the stage ('present') or their tables ('tables'). */
+function setFocus(focus) {
+  stage.value = { ...stage.value, focus }
+  socket.send({ t: 'stage_focus', focus })
+}
+
 /** Console: take the stage down for everyone. */
 function endStage() {
   socket.send({ t: 'stage_end' })
@@ -50,5 +56,5 @@ function endStage() {
 
 export function useStage() {
   attach()
-  return { stage, code, pair, endStage }
+  return { stage, code, pair, endStage, setFocus }
 }

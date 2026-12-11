@@ -26,6 +26,16 @@ describe('stage frames', () => {
   it('the presenter welcome carries the stage', () => {
     expect(applyStageFrame(emptyStage(), { t: 'stage_welcome', stage: { doc, page: 4, strokes: {} } }).page).toBe(4)
   })
+  it('follows the console\'s Present | Tables switch', () => {
+    expect(emptyStage().focus).toBe('tables')
+    let s = applyStageFrame(emptyStage(), { t: 'stage', doc, page: 1, strokes: {}, focus: 'tables' })
+    expect(s.focus).toBe('tables') // a page left up from earlier doesn't take the class over
+    s = applyStageFrame(s, { t: 'stage_ev', kind: 'focus', focus: 'present' })
+    expect(s.focus).toBe('present')
+    expect(applyStageFrame(s, { t: 'stage_ev', kind: 'focus', focus: 'zoom' }).focus).toBe('present')
+    // a service without the switch: the stage whenever something is on it
+    expect(applyStageFrame(emptyStage(), { t: 'stage', doc, page: 1, strokes: {} }).focus).toBe('present')
+  })
 })
 
 describe('ink', () => {
