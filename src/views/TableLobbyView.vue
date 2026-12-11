@@ -237,7 +237,9 @@ async function refreshPicker() {
 }
 
 function goToEntry(entry) {
-  router.push(`/${entry.kind}/${entry.code}`)
+  // keep the query: `#/play?student=Name` must still join as that guest once
+  // the picker has found the class
+  router.push({ path: `/${entry.kind}/${entry.code}`, query: route.query })
 }
 
 function forgetEntry(entry) {
