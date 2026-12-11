@@ -66,6 +66,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.watchedId  the table being watched full size
  * @param opts.waiting    tableId → seconds the seat to act has been thinking
  * @param opts.mode       'present' | 'tables' — the class's focus (the bar's switch)
+ * @param opts.peek       true while the teacher looks at the other side than the class
+ * @param opts.hasStage   true while a page is up (so Tables can peek at it)
  * @param opts.ipad       true while a presenter other than this console is connected
  * @param opts.alias      name → display name (recording-safe aliases), or null
  * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat }
@@ -74,6 +76,7 @@ export function consoleScene(lobby, opts = {}) {
   const deck = opts.deck || { loaded: false }
   const density = String(opts.density || '').toLowerCase() === 'summary' ? 'Summary' : '4-up'
   const present = opts.mode === 'present'
+  const showsStage = present !== !!opts.peek
   const tables = (lobby?.tables || [])
     .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias }))
     .filter(Boolean)
@@ -96,7 +99,13 @@ export function consoleScene(lobby, opts = {}) {
     right: [
       // where the whole class looks: the stage or their tables
       { t: 'seg', act: 'deskmode', items: ['Present', 'Tables'], active: present ? 'Present' : 'Tables' },
-      ...(present ? [] : [{ t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density }]),
+      // the teacher's own peek at the other side, without moving the class
+      ...(present || opts.hasStage
+        ? [{ t: 'button', id: 'peek', style: opts.peek ? 'primary' : undefined,
+            text: opts.peek ? `👁 Back to ${present ? 'the stage' : 'the tables'}` : `👁 Peek at ${present ? 'tables' : 'the stage'}`,
+            title: 'Look at the other side yourself; the class stays where it is' }]
+        : []),
+      ...(showsStage ? [] : [{ t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density }]),
       { t: 'button', text: opts.ipad ? '📱 iPad connected' : '📱 Pair iPad…', style: opts.ipad ? 'primary' : undefined, id: 'present', title: 'Present from lesson-stage on your iPad (or a second screen): get a pairing code' },
       { t: 'button', text: opts.copied ? 'Link copied ✓' : '🔗 Class link', id: 'copy-link', title: 'Copy the class link for students' },
       { t: 'button', text: 'End', style: 'danger', id: 'end', title: 'End the class session' },

@@ -45,7 +45,7 @@
         <!-- Present: the stage takes the tables' place, with the bar and the
              status grid still round it. Presenting from here, or watching what
              the iPad shows when lesson-stage is the presenter. -->
-        <div v-if="presenterWanted || (presentMode && ipad)" v-show="presentMode" class="tc-stage" :style="stageBox">
+        <div v-if="presenterWanted || (showStage && ipad)" v-show="showStage" class="tc-stage" :class="{ peeking: peek }" :style="stageBox">
           <div v-if="ipad" class="tc-stage-mirror">
             <p class="tc-stage-note">
               <span class="tc-presence on"></span> Presenting from your iPad. This is what the class sees.
@@ -57,10 +57,10 @@
             v-show="!ipad"
             embedded
             :code="presentCode"
-            :active="presentMode && !ipad"
+            :active="showStage && !ipad"
             @status="(s) => (selfStatus = s)"
           />
-          <p v-if="presentMode && !ipad && presentError" class="tc-error tc-stage-error">{{ presentError }}</p>
+          <p v-if="showStage && !ipad && presentError" class="tc-error tc-stage-error">{{ presentError }}</p>
         </div>
       </div>
 
@@ -190,6 +190,12 @@ const { stage, pair, endStage, setFocus } = useStage()
 // The bar's Present | Tables switch: where the whole class looks (students can
 // still peek at the other).
 const presentMode = computed(() => stage.value.focus === 'present')
+// The teacher's own peek at the other side (the class stays put); a new switch
+// position ends it. What the console shows is the class's side unless peeking.
+const peek = ref(false)
+watch(presentMode, () => { peek.value = false })
+watch(() => !!stage.value.doc, (up) => { if (!up && !presentMode.value) peek.value = false })
+const showStage = computed(() => presentMode.value !== peek.value)
 // The console's own presenter: connected once Present is first chosen, then
 // kept (hidden behind the tables) so switching back carries straight on.
 const presenterWanted = ref(false)
@@ -280,13 +286,13 @@ const waitingSecs = computed(() => {
 
 // In Present with no iPad presenting, present from here (also after a reload
 // while the class is on the stage).
-watch([presentMode, ipad, () => connected.value], async ([present, fromIpad, live]) => {
+watch([showStage, ipad, () => connected.value], async ([present, fromIpad, live]) => {
   if (!present || fromIpad || !live || presenterWanted.value) return
   if (!presentCode.value) await newCode()
   presenterWanted.value = true
 }, { immediate: true })
 
-watch([deskSize, layout, presentMode, presenterWanted, ipad, () => !!lobby.value], () => nextTick(measureDesk), { flush: 'post' })
+watch([deskSize, layout, showStage, presenterWanted, ipad, () => !!lobby.value], () => nextTick(measureDesk), { flush: 'post' })
 
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
@@ -294,6 +300,8 @@ const scene = computed(() => consoleScene(lobby.value, {
   watchedId: kibitzTableId.value,
   waiting: waitingSecs.value,
   mode: presentMode.value ? 'present' : 'tables',
+  peek: peek.value,
+  hasStage: !!stage.value.doc,
   ipad: ipad.value,
   copied: copied.value,
   settings: { ...settings.value, waitToSeat: waitToSeat.value },
@@ -339,12 +347,13 @@ function onDeskEvent(ev) {
 }
 
 function onAction(id, t) {
-  if (!connected.value && !['present', 'copy-link', 'end'].includes(id)) return notYet('Not connected')
+  if (!connected.value && !['present', 'peek', 'copy-link', 'end'].includes(id)) return notYet('Not connected')
   switch (id) {
     case 'prev': return deck.value.loaded && deck.value.board > 1 && console_.prevBoard()
     case 'next': return deck.value.loaded && deck.value.board < deck.value.total && console_.nextBoard()
     case 'change-source': showPicker.value = true; return
     case 'present': return openPresent()
+    case 'peek': peek.value = !peek.value; return
     case 'copy-link': return copyShareUrl()
     case 'end': return endSession()
     case 'seat-waiting': return console_.seatStudents()
