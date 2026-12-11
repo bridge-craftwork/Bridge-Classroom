@@ -26,9 +26,10 @@ import StageView from './StageView.vue'
 
 const { stage } = useStage()
 const live = computed(() => !!stage.value.doc)
-const view = ref('stage')
-// a new document on stage brings everyone to the teacher's screen
-watch(() => stage.value.doc?.hash, (h) => { if (h) view.value = 'stage' })
+// The console's Present | Tables switch sends everyone one way or the other;
+// a student can still peek at the other (finishing a hand while listening).
+const view = ref(stage.value.focus === 'present' ? 'stage' : 'table')
+watch(() => stage.value.focus, (f) => { view.value = f === 'present' ? 'stage' : 'table' })
 </script>
 
 <style scoped>

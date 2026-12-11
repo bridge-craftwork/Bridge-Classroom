@@ -41,6 +41,27 @@
           No tables yet. They appear as students arrive; for testing, use Tables → + Add a table.
         </p>
         <span v-if="lobby && !connected" class="tc-conn tc-conn-float" :class="'tc-conn-' + connectionStatus">{{ connectionStatus }}</span>
+
+        <!-- Present: the stage takes the tables' place, with the bar and the
+             status grid still round it. Presenting from here, or watching what
+             the iPad shows when lesson-stage is the presenter. -->
+        <div v-if="presenterWanted || (presentMode && ipad)" v-show="presentMode" class="tc-stage" :style="stageBox">
+          <div v-if="ipad" class="tc-stage-mirror">
+            <p class="tc-stage-note">
+              <span class="tc-presence on"></span> Presenting from your iPad. This is what the class sees.
+            </p>
+            <StageView :doc="stage.doc" :page="stage.page" :view="stage.view" smooth :strokes="stage.strokes[String(stage.page)] || []" empty-text="Open a lesson on the iPad" />
+          </div>
+          <StagePresenter
+            v-if="presenterWanted"
+            v-show="!ipad"
+            embedded
+            :code="presentCode"
+            :active="presentMode && !ipad"
+            @status="(s) => (selfStatus = s)"
+          />
+          <p v-if="presentMode && !ipad && presentError" class="tc-error tc-stage-error">{{ presentError }}</p>
+        </div>
       </div>
 
       <!-- Something the design has that isn't built yet -->
@@ -143,10 +164,11 @@
 // / force_advance / kibitz. Kibitzing streams one table's snapshot+events
 // through useRemoteTable, rendered by the same TableView players use
 // (teacher has no seat, so it's naturally read-only — undo still works).
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStage } from '../composables/useStage.js'
 import StageView from '../components/stage/StageView.vue'
+import StagePresenter from '../components/stage/StagePresenter.vue'
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
@@ -164,7 +186,19 @@ import { buildInviteUrl } from '../utils/inviteUrl.js'
 const API_KEY = import.meta.env.VITE_API_KEY || ''
 
 // ── The stage (Present) ──
-const { stage, pair, endStage } = useStage()
+const { stage, pair, endStage, setFocus } = useStage()
+// The bar's Present | Tables switch: where the whole class looks (students can
+// still peek at the other).
+const presentMode = computed(() => stage.value.focus === 'present')
+// The console's own presenter: connected once Present is first chosen, then
+// kept (hidden behind the tables) so switching back carries straight on.
+const presenterWanted = ref(false)
+const selfStatus = ref('idle')
+// Another presenter (lesson-stage on the iPad) is driving the stage.
+const ipad = computed(() => stage.value.presenter && selfStatus.value !== 'live')
+function setMode(mode) {
+  setFocus(mode)
+}
 const showPresent = ref(false)
 const presentCode = ref('')
 const presentError = ref('')
@@ -217,6 +251,17 @@ watch(deskBox, (el) => {
 })
 const density = ref('4-up')
 
+// Where the scene drew its desk (the tables' area), for the stage to sit over.
+const stageBox = ref({})
+function measureDesk() {
+  const box = deskBox.value
+  const desk = box?.querySelector('.bg-desk')
+  if (!box || !desk) return
+  const b = box.getBoundingClientRect()
+  const d = desk.getBoundingClientRect()
+  stageBox.value = { left: `${d.left - b.left}px`, top: `${d.top - b.top}px`, width: `${d.width}px`, height: `${d.height}px` }
+}
+
 // How long each table's seat to act has been thinking: the clock restarts
 // whenever the table moves (a call, a card, a new board).
 const now = ref(Date.now())
@@ -233,12 +278,23 @@ const waitingSecs = computed(() => {
   return out
 })
 
+// In Present with no iPad presenting, present from here (also after a reload
+// while the class is on the stage).
+watch([presentMode, ipad, () => connected.value], async ([present, fromIpad, live]) => {
+  if (!present || fromIpad || !live || presenterWanted.value) return
+  if (!presentCode.value) await newCode()
+  presenterWanted.value = true
+}, { immediate: true })
+
+watch([deskSize, layout, presentMode, presenterWanted, ipad, () => !!lobby.value], () => nextTick(measureDesk), { flush: 'post' })
+
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
   density: density.value,
   watchedId: kibitzTableId.value,
   waiting: waitingSecs.value,
-  presenting: !!stage.value.doc,
+  mode: presentMode.value ? 'present' : 'tables',
+  ipad: ipad.value,
   copied: copied.value,
   settings: { ...settings.value, waitToSeat: waitToSeat.value },
 }))
@@ -260,6 +316,8 @@ function onDeskEvent(ev) {
   switch (ev.type) {
     case 'action':
       return onAction(ev.id, t)
+    case 'deskmode':
+      return setMode(ev.value === 'present' ? 'present' : 'tables')
     case 'desklayout':
       density.value = ev.value
       return
@@ -769,6 +827,10 @@ onBeforeUnmount(() => {
 
 /* The live desk fills the window; the scene scales its fixed canvas to fit. */
 .tc-page-desk { max-width: none; padding: 0; height: 100vh; height: 100dvh; overflow: hidden; background: #1f3a2c; }
+.tc-stage { position: absolute; z-index: 5; background: #2b332e; display: flex; flex-direction: column; }
+.tc-stage-mirror { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px; box-sizing: border-box; }
+.tc-stage-note { margin: 0 0 10px; color: #f2f6f3; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.tc-stage-error { position: absolute; left: 16px; bottom: 12px; background: #fff; padding: 6px 12px; border-radius: 8px; }
 .tc-desk { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .tc-connecting { color: #dfe8e2; }
 .tc-desk-empty {

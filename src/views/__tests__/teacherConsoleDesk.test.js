@@ -39,20 +39,25 @@ vi.mock('../../composables/useRemoteTable.js', () => ({
 vi.mock('../../composables/useUserStore.js', () => ({
   useUserStore: () => ({ currentUser: ref({ id: 'teacher' }), initialize: () => {} }),
 }))
+const stage = ref({ doc: null, strokes: {}, presenter: false, focus: 'tables' })
 vi.mock('../../composables/useStage.js', () => ({
-  useStage: () => ({ stage: ref({ doc: null, strokes: {} }), pair: async () => '123456', endStage: () => {} }),
+  useStage: () => ({
+    stage, pair: async () => '123456', endStage: () => {},
+    setFocus: (f) => { calls.push(['focus', f]); stage.value = { ...stage.value, focus: f } },
+  }),
 }))
 vi.mock('../../composables/useDealSourceResolver.js', () => ({ useDealSourceResolver: () => ({ materialize: async () => ({}) }) }))
 
 beforeEach(() => {
   calls.length = 0
+  stage.value = { doc: null, strokes: {}, presenter: false, focus: 'tables' }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 })
 
 async function mountConsole() {
   const View = (await import('../TeacherConsoleView.vue')).default
-  const w = mount(View, { global: { stubs: { UnifiedTable: true, DealSourcePicker: true, StageView: true, TeacherClaimMenu: true } } })
+  const w = mount(View, { global: { stubs: { UnifiedTable: true, DealSourcePicker: true, StageView: true, StagePresenter: true, TeacherClaimMenu: true } } })
   await flushPromises()
   return w
 }
@@ -75,6 +80,32 @@ describe('teacher console desk', () => {
     const seatNed = w.findAll('.tc-seat-menu button').find((b) => b.text() === 'Seat Ned')
     await seatNed.trigger('click')
     expect(calls).toEqual([['next'], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    w.unmount()
+  }, 20_000)
+
+  it('Present | Tables sends the class to the stage, and presents from the console', async () => {
+    const w = await mountConsole()
+    expect(w.find('.tc-stage').exists()).toBe(false)
+    await w.find('[data-act="deskmode"][data-value="present"]').trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([['focus', 'present']])
+    expect(w.find('.tc-stage').isVisible()).toBe(true)
+    expect(w.findComponent({ name: 'StagePresenter' }).props()).toMatchObject({ code: '123456', embedded: true, active: true })
+    // back to the tables: the presenter stays connected, out of sight
+    await w.find('[data-act="deskmode"][data-value="tables"]').trigger('click')
+    await flushPromises()
+    expect(calls.at(-1)).toEqual(['focus', 'tables'])
+    expect(w.find('.tc-stage').attributes('style')).toContain('display: none')
+    expect(w.findComponent({ name: 'StagePresenter' }).props('active')).toBe(false)
+    w.unmount()
+  }, 20_000)
+
+  it('mirrors the iPad when lesson-stage is presenting', async () => {
+    stage.value = { ...stage.value, presenter: true, focus: 'present' }
+    const w = await mountConsole()
+    expect(w.find('.tc-stage-mirror').exists()).toBe(true)
+    expect(w.findComponent({ name: 'StagePresenter' }).exists()).toBe(false)
+    expect(w.find('.bg-chrome').text()).toContain('iPad connected')
     w.unmount()
   }, 20_000)
 })

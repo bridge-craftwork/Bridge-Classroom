@@ -11,7 +11,7 @@ export const STAGE_WS = WS_URL
 export const blobUrl = (hash) => `${STAGE_HTTP}/stage/blob/${hash}`
 
 export function emptyStage() {
-  return { doc: null, page: 0, strokes: {}, presenter: false, view: null }
+  return { doc: null, page: 0, strokes: {}, presenter: false, view: null, focus: 'tables' }
 }
 
 /**
@@ -22,7 +22,10 @@ export function applyStageFrame(state, msg) {
   if (!msg) return state
   if (msg.t === 'stage' || msg.t === 'stage_welcome') {
     const s = msg.t === 'stage' ? msg : msg.stage || {}
-    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null }
+    // `focus`: where the console's Present | Tables switch sends the class (a
+    // service without the switch: the stage whenever something is on it)
+    const focus = s.focus === 'present' || s.focus === 'tables' ? s.focus : s.doc ? 'present' : 'tables'
+    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null, focus }
   }
   if (msg.t !== 'stage_ev') return state
   const key = String(msg.page)
@@ -40,6 +43,7 @@ export function applyStageFrame(state, msg) {
       return { ...state, strokes: next }
     }
     case 'presenter': return { ...state, presenter: !!msg.connected }
+    case 'focus': return msg.focus === 'present' || msg.focus === 'tables' ? { ...state, focus: msg.focus } : state
     default: return state
   }
 }
