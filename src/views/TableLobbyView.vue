@@ -2,18 +2,10 @@
   <div class="tl-page">
     <!-- ── Joined: the live table ─────────────────────────────────── -->
     <template v-if="mode === 'joined'">
-      <div class="tl-topbar">
-        <button class="tl-leave" @click="onExit">&lsaquo; Leave table</button>
-        <button
-          v-if="currentUser"
-          class="tl-avatar"
-          :title="userName"
-          @click="showSettings = true"
-        >{{ userInitials }}</button>
-      </div>
-      <!-- the teacher's screen (PDF + ink from lesson-stage) when something is on stage -->
+      <!-- the teacher's screen (PDF + ink from lesson-stage) when something is on stage;
+           the table itself (Leave, the account button and all) is bridge-components' -->
       <StageOverlay>
-        <UnifiedTable server @exit="onExit" />
+        <ServedTable :initials="currentUser ? userInitials : ''" @exit="onExit" @account="showSettings = true" />
       </StageOverlay>
     </template>
 
@@ -189,7 +181,7 @@
 // the legacy #/table/demo?bot=random dev flow working.
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import UnifiedTable from './BiddingPracticeView.vue'
+import ServedTable from '../components/table/ServedTable.vue'
 import StageOverlay from '../components/stage/StageOverlay.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { useRememberedTables } from '../composables/useRememberedTables.js'
@@ -521,43 +513,6 @@ onBeforeUnmount(() => {
 .tl-page {
   font-family: 'Segoe UI', system-ui, sans-serif;
 }
-
-/* Slim chrome for the invited/joined player: Leave + identity avatar. */
-.tl-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 20px;
-  border-bottom: 0.5px solid #e2e4e2;
-  background: #fff;
-}
-.tl-leave {
-  border: 1px solid #d5d8d5;
-  background: #fff;
-  color: #444;
-  font-size: 13px;
-  padding: 6px 14px;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.tl-leave:hover { border-color: #999; color: #222; }
-.tl-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: none;
-  background: linear-gradient(135deg, var(--green-mid, #667eea) 0%, var(--green-dark, #764ba2) 100%);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-.tl-avatar:hover { transform: scale(1.05); box-shadow: 0 2px 8px rgba(45, 106, 79, 0.4); }
 
 .tl-card {
   max-width: 460px;
