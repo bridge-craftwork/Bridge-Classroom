@@ -1,5 +1,5 @@
 <template>
-  <!-- #/video-check?class=<host code>: a page students open BEFORE class to
+  <!-- #/video-check?class=<host code> (or ?game=<the class link>): a page students open BEFORE class to
        check their camera, microphone and speakers for the class video, and to
        save their name, so on the day they only open the class link. Nothing
        here joins Zoom: it tests this device on its own. -->
@@ -190,14 +190,16 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute } from 'vue-router'
 import { classVideoSupport, preloadClassVideo, savedDevices, saveDevices, savedBackground, saveBackground, previewBackground } from '../utils/classVideo.js'
 import { useUserStore } from '../composables/useUserStore.js'
-import { buildInviteUrl } from '../utils/inviteUrl.js'
+import { classRouteFrom } from '../utils/classLinkParam.js'
 
 // The same key the class page reads, so the name is filled in on the day.
 const GUEST_NAME_KEY = 'bridgeTableGuestName'
 
 const route = useRoute()
-const classCode = computed(() => (typeof route.query.class === 'string' ? route.query.class.replace(/[^A-Za-z0-9_-]/g, '') : ''))
-const classLink = computed(() => (classCode.value ? buildInviteUrl(`#/play/${classCode.value}`) : ''))
+// The class link stays on THIS site (.com or .org): it's the one the student just
+// checked, and where step 1 refreshed their sign-in.
+const classRoute = computed(() => classRouteFrom(typeof window === 'undefined' ? '' : window.location.href, route.query.class))
+const classLink = computed(() => (classRoute.value ? `${window.location.origin}${window.location.pathname}${classRoute.value}` : ''))
 
 // 1. Who you are. A member's sign-in is restored from the device's cookie if
 // the browser cleared the page's storage (Safari does after a week away), or
