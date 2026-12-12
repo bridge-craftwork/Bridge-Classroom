@@ -226,7 +226,7 @@ import StageView from '../components/stage/StageView.vue'
 import StagePresenter from '../components/stage/StagePresenter.vue'
 import ClassVideo from '../components/video/ClassVideo.vue'
 import { useClassVideo } from '../composables/useClassVideo.js'
-import { zoomStatus, saveZoomCredentials, forgetZoomCredentials } from '../utils/zoomTokens.js'
+import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } from '../utils/zoomTokens.js'
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
@@ -313,7 +313,9 @@ async function startVideo() {
   zoom.value.error = ''
   const u = currentUser.value
   try {
-    await startClassVideo({ userId: u.id, userName: `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Teacher', sessionId: sessionId.value })
+    // Named for the class code, so students already in the early room are in it.
+    const code = hostCode.value || (await fetchHostCode())
+    await startClassVideo({ userId: u.id, userName: `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Teacher', sessionId: classSession(code, sessionId.value) })
     showVideo.value = false
   } catch (e) {
     if (e.status === 409) Object.assign(zoom.value, { configured: false, editing: false })

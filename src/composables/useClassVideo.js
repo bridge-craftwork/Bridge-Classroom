@@ -27,6 +27,11 @@ const video = reactive({
   background: savedBackground(), // null | 'blur' | data: URL
 })
 
+// Student: where the shared window is drawn (set by StageOverlay while the
+// table is showing; the student's ClassVideo lives on the class page itself, so
+// the video carries on from the waiting room into class).
+const screen = reactive({ anchor: null, show: false })
+
 // Where the video draws: registered by ClassVideo.vue.
 const mounts = { tiles: null, share: null }
 let impl = null
@@ -116,5 +121,5 @@ function register(name, el) {
 }
 
 export function useClassVideo() {
-  return { video, join, leave, startClassVideo, endClassVideo, republish, toggle, register, setBackground, preload: preloadClassVideo }
+  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, register, setBackground, preload: preloadClassVideo }
 }

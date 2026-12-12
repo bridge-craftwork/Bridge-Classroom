@@ -404,6 +404,14 @@ without Zoom accounts.
 - **Students get the participant token from the teacher's console** over the table
   service (`stage_video`, in the stage snapshot); see bridge-table-service
   `docs/stage-protocol.md`.
+- **Early room** (students who arrive before the teacher talk on video, like Zoom's
+  "join before host"): the Worker keeps a `room:<class code>` record with a weekly
+  time window; while it's open, the class page's waiting room offers the video
+  with a participant token from `POST /early`. The console names its Zoom session
+  `class-<class code>`, so it's the same session and nobody rejoins. Records are
+  written by hand for now (see the Worker's README); a teacher setting is #593.
+  The student's `ClassVideo` lives on [TableLobbyView](src/views/TableLobbyView.vue)
+  (not StageOverlay) so the video carries on from the waiting room to the table.
 - Code: [classVideo.js](src/utils/classVideo.js) (the SDK, loaded on demand),
   [zoomTokens.js](src/utils/zoomTokens.js), [useClassVideo.js](src/composables/useClassVideo.js),
   [ClassVideo.vue](src/components/video/ClassVideo.vue). `VITE_ZOOM_TOKENS_URL`

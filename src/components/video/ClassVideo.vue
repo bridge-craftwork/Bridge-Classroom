@@ -40,6 +40,10 @@
           <template v-if="video.phase === 'joining'">
             <p>{{ video.status || 'Joining…' }}</p>
           </template>
+          <template v-else-if="role === 'student' && early">
+            <p>Class hasn’t started yet. Classmates who are here early can talk on video.</p>
+            <button class="cv-big" @click="joinAsStudent">Join the video</button>
+          </template>
           <template v-else-if="role === 'student'">
             <p>Your teacher has the class video on.</p>
             <button class="cv-big" @click="joinAsStudent">Join the video</button>
@@ -86,6 +90,8 @@ const props = defineProps({
   showScreen: { type: Boolean, default: false },
   /** Student: the class video's join details from the stage ({session, token}), or null. */
   join: { type: Object, default: null },
+  /** Student: `join` is the early room (the teacher hasn't started the video yet). */
+  early: { type: Boolean, default: false },
   /** Student: the name shown on their camera. */
   name: { type: String, default: '' },
 })
