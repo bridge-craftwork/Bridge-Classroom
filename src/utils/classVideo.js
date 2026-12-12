@@ -12,6 +12,22 @@ async function loadSdk() {
 const isPlayer = (el) => el && el.nodeType === 1
 
 /**
+ * Words for a failure. The SDK rejects with plain objects ({type, reason,
+ * errorCode}), not Errors, so `${e}` reads "[object Object]".
+ */
+export function describeZoomError(e) {
+  if (!e) return 'The class video failed.'
+  if (e instanceof Error && !e.reason) return e.message || 'The class video failed.'
+  const reason = String(e.reason || e.message || e.type || '').trim()
+  const code = e.errorCode ? ` (Zoom error ${e.errorCode})` : ''
+  if (/signature|jwt|token|app_?key|sdk_?key|credential/i.test(reason)) {
+    return `Zoom didn’t accept your Video SDK key and secret: check them with Change. Zoom said: “${reason}”${code}.`
+  }
+  if (reason) return `Zoom said: “${reason}”${code}.`
+  try { return `The class video failed: ${JSON.stringify(e)}` } catch { return 'The class video failed.' }
+}
+
+/**
  * @param hooks.onStatus(text)
  * @param hooks.onParticipants([{id, name, host, video}])
  * @param hooks.onCamera(on)       the camera turned out not to start
@@ -120,6 +136,55 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
     })
   }
 
+  async function joinSession({ mount, shareMount: sm, role: r, userName, session, token, camera = true }) {
+    ;({ default: ZoomVideo, VideoQuality } = await loadSdk())
+    role = r
+    mountEl = mount
+    shareMount = sm
+    if (!ZoomVideo.checkSystemRequirements().video) throw new Error('This browser can’t show the class video.')
+    client = ZoomVideo.createClient()
+    listen()
+    onStatus?.('Joining the class video…')
+    // enforceVirtualBackground: works without SharedArrayBuffer, which would
+    // need COOP/COEP headers on the whole site.
+    await client.init('en-US', 'Global', { patchJsMedia: true, leaveOnPageUnload: true, enforceVirtualBackground: true })
+    await client.join(session, token, userName || 'Guest')
+    stream = client.getMediaStream()
+
+    container = document.createElement('video-player-container')
+    container.className = 'cv-tiles cv-tiles-' + r
+    mount.appendChild(container)
+    if (shareMount) {
+      shareContainer = document.createElement('video-player-container')
+      shareContainer.className = 'cv-share-view'
+      shareMount.appendChild(shareContainer)
+    }
+    // Only the teacher shares.
+    if (r === 'teacher') await stream.lockShare(true).catch(() => {})
+    for (const u of client.getAllUser()) {
+      if (u.bVideoOn && u.userId !== me()) await attach(u.userId)
+    }
+    const active = stream.getActiveShareUserId?.()
+    if (active && active !== me()) await showShare(active)
+
+    // Hear the class straight away, with the microphone muted. Without
+    // microphone permission, listen only.
+    await stream.startAudio({ mute: true }).catch(() => stream.startAudio({ speakerOnly: true }).catch(() => {}))
+
+    let started = false
+    if (camera) {
+      // startVideo has occasionally never settled; don't hold the join on it.
+      started = await Promise.race([
+        stream.startVideo().then(() => true, () => false),
+        new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
+      ])
+      if (started) await attach(me())
+    }
+    onCamera?.(started)
+    syncParticipants()
+    onStatus?.('')
+  }
+
   return {
     /**
      * Join the class video.
@@ -128,63 +193,27 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
      * @param opts.role        'teacher' (host token) | 'student'
      * @param opts.camera      start the camera (default true)
      */
-    async join({ mount, shareMount: sm, role: r, userName, session, token, camera = true }) {
-      ;({ default: ZoomVideo, VideoQuality } = await loadSdk())
-      role = r
-      mountEl = mount
-      shareMount = sm
-      if (!ZoomVideo.checkSystemRequirements().video) throw new Error('This browser can’t show the class video.')
-      client = ZoomVideo.createClient()
-      listen()
-      onStatus?.('Joining the class video…')
-      // enforceVirtualBackground: works without SharedArrayBuffer, which would
-      // need COOP/COEP headers on the whole site.
-      await client.init('en-US', 'Global', { patchJsMedia: true, leaveOnPageUnload: true, enforceVirtualBackground: true })
-      await client.join(session, token, userName || 'Guest')
-      stream = client.getMediaStream()
-
-      container = document.createElement('video-player-container')
-      container.className = 'cv-tiles cv-tiles-' + r
-      mount.appendChild(container)
-      if (shareMount) {
-        shareContainer = document.createElement('video-player-container')
-        shareContainer.className = 'cv-share-view'
-        shareMount.appendChild(shareContainer)
+    async join(opts) {
+      try {
+        await joinSession(opts)
+      } catch (e) {
+        console.error('[class video] join failed', e)
+        throw new Error(describeZoomError(e))
       }
-      // Only the teacher shares.
-      if (r === 'teacher') await stream.lockShare(true).catch(() => {})
-      for (const u of client.getAllUser()) {
-        if (u.bVideoOn && u.userId !== me()) await attach(u.userId)
-      }
-      const active = stream.getActiveShareUserId?.()
-      if (active && active !== me()) await showShare(active)
-
-      // Hear the class straight away, with the microphone muted. Without
-      // microphone permission, listen only.
-      await stream.startAudio({ mute: true }).catch(() => stream.startAudio({ speakerOnly: true }).catch(() => {}))
-
-      let started = false
-      if (camera) {
-        // startVideo has occasionally never settled; don't hold the join on it.
-        started = await Promise.race([
-          stream.startVideo().then(() => true, () => false),
-          new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
-        ])
-        if (started) await attach(me())
-      }
-      onCamera?.(started)
-      syncParticipants()
-      onStatus?.('')
     },
     async setCamera(on) {
       if (!stream) return
-      if (on) { await stream.startVideo(); await attach(me()) }
-      else { await stream.stopVideo(); await detach(me()) }
+      try {
+        if (on) { await stream.startVideo(); await attach(me()) }
+        else { await stream.stopVideo(); await detach(me()) }
+      } catch (e) { throw new Error(describeZoomError(e)) }
     },
     async setMic(on) {
       if (!stream) return
-      if (on) await stream.unmuteAudio()
-      else await stream.muteAudio()
+      try {
+        if (on) await stream.unmuteAudio()
+        else await stream.muteAudio()
+      } catch (e) { throw new Error(describeZoomError(e)) }
     },
     /** Share a window (the browser asks which; windows are offered first). */
     async startShare() {
@@ -200,7 +229,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
         endOwnShare()
         const why = e?.reason || e?.message || ''
         if (/denied|cancel|NotAllowed|Permission/i.test(why)) return // the picker was cancelled
-        throw new Error(why || 'Couldn’t share the window.')
+        throw new Error(why ? describeZoomError(e) : 'Couldn’t share the window.')
       }
       reportShare()
     },
