@@ -27,6 +27,25 @@ const BG_KEY = 'cv-background'
 export function savedBackground() {
   try { return JSON.parse(localStorage.getItem(BG_KEY) || 'null') } catch { return null }
 }
+/** The camera, microphone and speaker picked on the video check page ({camera, mic, speaker} device ids). */
+const DEVICES_KEY = 'cv-devices'
+export function savedDevices() {
+  try { return JSON.parse(localStorage.getItem(DEVICES_KEY) || 'null') || {} } catch { return {} }
+}
+export function saveDevices(d) {
+  try { localStorage.setItem(DEVICES_KEY, JSON.stringify(d || {})) } catch { /* storage unavailable */ }
+}
+
+/** Whether this browser can take part (the SDK's own check), or null if the SDK won't load. */
+export async function classVideoSupport() {
+  try {
+    const { default: ZoomVideo } = await loadSdk()
+    return ZoomVideo.checkSystemRequirements()
+  } catch {
+    return null
+  }
+}
+
 export function saveBackground(bg) {
   try { localStorage.setItem(BG_KEY, JSON.stringify(bg || null)) } catch { /* storage unavailable */ }
 }
@@ -68,7 +87,21 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
   let role = 'student'
   let background = savedBackground() // null | 'blur' | data: URL
 
-  const videoOptions = () => (background ? { virtualBackground: { imageUrl: background, cropped: true } } : undefined)
+  // The devices picked on the video check page, if they are still plugged in.
+  const devices = savedDevices()
+  let useDevices = true
+  const videoOptions = () => {
+    const o = {}
+    if (useDevices && devices.camera) o.cameraId = devices.camera
+    if (background) o.virtualBackground = { imageUrl: background, cropped: true }
+    return Object.keys(o).length ? o : undefined
+  }
+  const audioOptions = (extra) => {
+    const o = { ...extra }
+    if (useDevices && devices.mic) o.microphoneId = devices.mic
+    if (useDevices && devices.speaker) o.speakerId = devices.speaker
+    return o
+  }
 
   /** Whether our computer audio is joined, and muted. */
   function reportAudio() {
@@ -203,12 +236,17 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     // Hear the class straight away, with the microphone muted (🎤 unmutes).
     // The browser may refuse audio this late after the click; 🎤 retries it.
     // Audio and camera start together: neither waits on the other.
-    const audio = stream.startAudio({ mute: true }).catch((e) => console.warn('[class video] audio', e))
+    const audio = stream.startAudio(audioOptions({ mute: true }))
+      .catch(() => devices.mic || devices.speaker ? stream.startAudio({ mute: true }) : Promise.reject(new Error('no audio')))
+      .catch((e) => console.warn('[class video] audio', e))
     let started = false
     if (camera) {
       // startVideo has occasionally never settled; don't hold the join on it.
       started = await Promise.race([
-        stream.startVideo(videoOptions()).then(() => true, (e) => { console.warn('[class video] camera', e); return false }),
+        stream.startVideo(videoOptions())
+          // a saved camera that has gone: the default one
+          .catch((e) => { if (!devices.camera) throw e; useDevices = false; return stream.startVideo(videoOptions()) })
+          .then(() => true, (e) => { console.warn('[class video] camera', e); return false }),
         new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
       ])
       if (started) await attach(me())
@@ -247,7 +285,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
       if (!stream) return
       try {
         // Audio that didn't start at the join starts now, on this click.
-        if (on && client.getCurrentUserInfo()?.audio !== 'computer') await stream.startAudio()
+        if (on && client.getCurrentUserInfo()?.audio !== 'computer') await stream.startAudio(audioOptions()).catch(() => stream.startAudio())
         else if (on) await stream.unmuteAudio()
         else await stream.muteAudio()
       } catch (e) {
