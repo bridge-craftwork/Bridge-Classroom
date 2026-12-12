@@ -92,19 +92,21 @@
               </template>
             </div>
           </template>
-          <form v-else class="tc-video-form" @submit.prevent="saveZoom">
+          <!-- Not a <form> and no password field: password managers offered to
+               save the SDK secret as a site password on every click here. -->
+          <div v-else class="tc-video-form" data-1p-ignore data-lpignore="true">
             <p class="tc-muted">
               Your Zoom <strong>Video SDK</strong> key and secret, from Zoom’s developer site
               (Build App → Video SDK). The class video is billed to that Zoom account. The secret
               is kept encrypted and never comes back to a browser.
             </p>
-            <label>SDK key <input v-model="zoom.key" autocomplete="off" spellcheck="false" /></label>
-            <label>SDK secret <input v-model="zoom.secret" type="password" autocomplete="new-password" /></label>
+            <label>SDK key <input v-model="zoom.key" name="zoom-sdk-key" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" /></label>
+            <label>SDK secret <input v-model="zoom.secret" name="zoom-sdk-secret" class="tc-masked" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" /></label>
             <div class="tc-present-actions">
-              <button type="submit" class="tc-btn tc-btn-primary" :disabled="!zoom.key.trim() || !zoom.secret.trim() || zoom.saving">{{ zoom.saving ? 'Saving…' : 'Save' }}</button>
+              <button type="button" class="tc-btn tc-btn-primary" @click="saveZoom" :disabled="!zoom.key.trim() || !zoom.secret.trim() || zoom.saving">{{ zoom.saving ? 'Saving…' : 'Save' }}</button>
               <button v-if="zoom.configured" type="button" class="tc-btn" @click="zoom.editing = false">Cancel</button>
             </div>
-          </form>
+          </div>
           <p v-if="zoom.error || video.error" class="tc-error">{{ zoom.error || video.error }}</p>
         </div>
       </div>
@@ -755,6 +757,7 @@ onBeforeUnmount(() => {
 .tc-video-form { display: grid; gap: 10px; }
 .tc-video-form label { display: grid; gap: 4px; font-size: 14px; color: #33403a; }
 .tc-video-form input { font: inherit; padding: 8px 10px; border: 1px solid #ccd3cc; border-radius: 8px; }
+.tc-masked { -webkit-text-security: disc; }
 .tc-screen-anchor { position: absolute; pointer-events: none; }
 .tc-present-preview { height: 300px; background: #2b332e; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; }
 .tc-header-left, .tc-header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

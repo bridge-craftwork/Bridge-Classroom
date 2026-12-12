@@ -4,9 +4,31 @@
 // SDK is about 1.2 MB). Prototype: bridge-craftwork/zoom-sdk-trial.
 
 let sdk = null
+let preloaded = false
 async function loadSdk() {
-  if (!sdk) sdk = await import('@zoom/videosdk')
+  if (!sdk) sdk = import('@zoom/videosdk')
   return sdk
+}
+
+/**
+ * Fetch the SDK and Zoom's media files ahead of time (they are what made
+ * starting slow), e.g. when the console opens or the class video is offered.
+ */
+export async function preloadClassVideo() {
+  try {
+    const { default: ZoomVideo } = await loadSdk()
+    if (!preloaded) { preloaded = true; ZoomVideo.preloadDependentAssets() }
+  } catch { /* a join will try again and report it */ }
+}
+
+// The camera background, remembered per viewer: null (none), 'blur', or an
+// image (a data: URL).
+const BG_KEY = 'cv-background'
+export function savedBackground() {
+  try { return JSON.parse(localStorage.getItem(BG_KEY) || 'null') } catch { return null }
+}
+export function saveBackground(bg) {
+  try { localStorage.setItem(BG_KEY, JSON.stringify(bg || null)) } catch { /* storage unavailable */ }
 }
 
 const isPlayer = (el) => el && el.nodeType === 1
@@ -33,7 +55,7 @@ export function describeZoomError(e) {
  * @param hooks.onCamera(on)       the camera turned out not to start
  * @param hooks.onShare({viewing, by, sending})
  */
-export function createClassVideo({ onStatus, onParticipants, onCamera, onShare } = {}) {
+export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio } = {}) {
   let ZoomVideo, VideoQuality
   let client = null
   let stream = null
@@ -44,6 +66,16 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
   let shownShare = null
   let previewEl = null // our own outgoing share
   let role = 'student'
+  let background = savedBackground() // null | 'blur' | data: URL
+
+  const videoOptions = () => (background ? { virtualBackground: { imageUrl: background, cropped: true } } : undefined)
+
+  /** Whether our computer audio is joined, and muted. */
+  function reportAudio() {
+    let u = null
+    try { u = client?.getCurrentUserInfo() } catch { /* gone */ }
+    onAudio?.({ joined: u?.audio === 'computer', muted: u ? !!u.muted : true })
+  }
 
   const me = () => client?.getCurrentUserInfo()?.userId
   const tileFor = (userId) => container?.querySelector(`[data-user-id="${userId}"]`)
@@ -116,7 +148,8 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
       syncParticipants()
     })
     client.on('user-added', syncParticipants)
-    client.on('user-updated', syncParticipants)
+    client.on('user-updated', () => { syncParticipants(); reportAudio() })
+    client.on('current-audio-change', reportAudio)
     client.on('user-removed', (users) => {
       users.forEach((u) => tileFor(u.userId)?.remove())
       syncParticipants()
@@ -167,19 +200,21 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
     const active = stream.getActiveShareUserId?.()
     if (active && active !== me()) await showShare(active)
 
-    // Hear the class straight away, with the microphone muted. Without
-    // microphone permission, listen only.
-    await stream.startAudio({ mute: true }).catch(() => stream.startAudio({ speakerOnly: true }).catch(() => {}))
-
+    // Hear the class straight away, with the microphone muted (🎤 unmutes).
+    // The browser may refuse audio this late after the click; 🎤 retries it.
+    // Audio and camera start together: neither waits on the other.
+    const audio = stream.startAudio({ mute: true }).catch((e) => console.warn('[class video] audio', e))
     let started = false
     if (camera) {
       // startVideo has occasionally never settled; don't hold the join on it.
       started = await Promise.race([
-        stream.startVideo().then(() => true, () => false),
+        stream.startVideo(videoOptions()).then(() => true, (e) => { console.warn('[class video] camera', e); return false }),
         new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
       ])
       if (started) await attach(me())
     }
+    await audio
+    reportAudio()
     onCamera?.(started)
     syncParticipants()
     onStatus?.('')
@@ -204,16 +239,40 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare }
     async setCamera(on) {
       if (!stream) return
       try {
-        if (on) { await stream.startVideo(); await attach(me()) }
+        if (on) { await stream.startVideo(videoOptions()); await attach(me()) }
         else { await stream.stopVideo(); await detach(me()) }
       } catch (e) { throw new Error(describeZoomError(e)) }
     },
     async setMic(on) {
       if (!stream) return
       try {
-        if (on) await stream.unmuteAudio()
+        // Audio that didn't start at the join starts now, on this click.
+        if (on && client.getCurrentUserInfo()?.audio !== 'computer') await stream.startAudio()
+        else if (on) await stream.unmuteAudio()
         else await stream.muteAudio()
-      } catch (e) { throw new Error(describeZoomError(e)) }
+      } catch (e) {
+        throw new Error(/permission|denied|NotAllowed/i.test(e?.reason || e?.message || '')
+          ? 'The browser isn’t allowing the microphone: allow it for this site (the icon in the address bar), then try 🎤 again.'
+          : describeZoomError(e))
+      } finally {
+        reportAudio()
+      }
+    },
+    /** null (none), 'blur', or an image's data: URL. Remembered for next time. */
+    async setBackground(bg) {
+      const had = background
+      background = bg || null
+      saveBackground(background)
+      if (!stream || !stream.isCapturingVideo()) return // used at the next camera start
+      if (background && !stream.isSupportVirtualBackground()) throw new Error('This browser can’t replace the camera background.')
+      const restart = async () => { await stream.stopVideo(); await detach(me()); await stream.startVideo(videoOptions()); await attach(me()) }
+      try {
+        // Switching between backgrounds works live; turning one on or off restarts the camera.
+        if (had && background) await stream.updateVirtualBackgroundImage(background, true)
+        else await restart()
+      } catch {
+        await restart().catch((e) => { throw new Error(describeZoomError(e)) })
+      }
     },
     /** Share a window (the browser asks which; windows are offered first). */
     async startShare() {

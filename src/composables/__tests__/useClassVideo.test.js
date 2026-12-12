@@ -9,15 +9,22 @@ const tokens = vi.fn(async () => ({ host: 'HOST', participant: 'PART', exp: 1 })
 vi.mock('../../utils/zoomTokens.js', () => ({ classTokens: (...a) => tokens(...a) }))
 const joins = []
 let shareHook = null
+const backgrounds = []
 vi.mock('../../utils/classVideo.js', () => ({
+  preloadClassVideo: async () => {},
+  savedBackground: () => null,
+  saveBackground: () => {},
   createClassVideo: (hooks) => {
     shareHook = hooks.onShare
+    let muted = true
     return {
-      join: async (o) => { joins.push(o); hooks.onCamera(true) },
+      join: async (o) => { joins.push(o); hooks.onCamera(true); hooks.onAudio({ joined: false, muted: true }) },
+      setMic: async (on) => { muted = !on; hooks.onAudio({ joined: true, muted }) },
+      setBackground: async (bg) => { backgrounds.push(bg) },
       leave: async () => {},
       startShare: async () => hooks.onShare({ viewing: false, by: '', sending: true }),
       stopShare: async () => hooks.onShare({ viewing: false, by: '', sending: false }),
-      setCamera: async () => {}, setMic: async () => {},
+      setCamera: async () => {},
     }
   },
 }))
@@ -58,6 +65,15 @@ describe('useClassVideo', () => {
     await v.join({ role: 'student', session: 'sess-9', token: 'PART', userName: 'Ana' })
     expect(joins[0]).toMatchObject({ role: 'student', token: 'PART', userName: 'Ana' })
     expect(sent).toEqual([])
+    // the microphone: joined muted (or not at all); Unmute joins and unmutes, Mute mutes
+    expect(v.video.micOn).toBe(false)
+    await v.toggle('mic')
+    expect(v.video.micOn).toBe(true)
+    await v.toggle('mic')
+    expect(v.video.micOn).toBe(false)
+    await v.setBackground('blur')
+    expect(backgrounds).toEqual(['blur'])
+    expect(v.video.background).toBe('blur')
     await v.leave()
     expect(v.video.phase).toBe('off')
   })
