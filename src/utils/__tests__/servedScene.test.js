@@ -56,6 +56,17 @@ describe('servedScene', () => {
     const closed = servedScene({ ...t, claim: { open: false } })
     expect(closed.chrome.right.some((p) => p.id === 'claim')).toBe(true)
   })
+  it('claim: the form starts at all the remaining tricks, and a defender may claim too', () => {
+    // 1S by West; Ana (South) defends
+    const t = { ...base, phase: 'play', auction: ['P', '1S', 'P', 'P', 'P'], hiddenSeats: ['E', 'N'], remainingTricks: 9, canClaim: true, claim: { open: false } }
+    const closed = servedScene(t)
+    expect(closed.chrome.right.some((p) => p.id === 'claim')).toBe(true)
+    const s = servedScene({ ...t, claim: { open: true } }, { claimChosen: null })
+    const block = buildPlan(s, { layout: 'wide' }).panel.blocks.find((b) => b.type === 'claim')
+    expect(block.chosen).toBe(9)
+    expect(block.send).toBe('Claim 9')
+    expect(block.options.find((o) => o.on).value).toBe('9')
+  })
   it('review: all hands as dealt, the result, double dummy and the claim note', () => {
     const empty = hand('', '', '', '')
     const t = { ...base, phase: 'complete', auction: ['1C', '1S', '3C', 'P', '3NT', 'P', 'P', 'P'], plays: [], hands: FULL, hiddenSeats: [],
