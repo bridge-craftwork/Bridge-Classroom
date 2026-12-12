@@ -32,24 +32,44 @@
       :storage-key="'cv-window-' + role"
     >
       <template #actions>
-        <template v-if="video.phase === 'on'">
-          <button :class="{ off: !video.camOn }" :title="video.camOn ? 'Turn your camera off' : 'Turn your camera on'" @click="toggle('cam')">📷</button>
-          <button :class="{ off: !video.micOn }" :title="video.micOn ? 'Mute' : 'Unmute'" @click="toggle('mic')">🎤</button>
-          <button v-if="role === 'teacher'" :class="{ on: video.share.sending }" :title="video.share.sending ? 'Stop sharing' : 'Share a window with the class'" @click="toggle('share')">🖥</button>
-          <button v-if="role === 'student'" title="Leave the video" @click="leave">✕</button>
-        </template>
+        <button v-if="role === 'student' && video.phase === 'on'" title="Leave the video" @click="leave">Leave</button>
       </template>
-      <div ref="tilesEl" class="cv-mount"></div>
-      <div v-if="video.phase !== 'on'" class="cv-join">
-        <template v-if="video.phase === 'joining'">
-          <p>{{ video.status || 'Joining…' }}</p>
-        </template>
-        <template v-else-if="role === 'student'">
-          <p>Your teacher has the class video on.</p>
-          <button class="cv-big" @click="joinAsStudent">Join the video</button>
-        </template>
+      <div class="cv-stage">
+        <div ref="tilesEl" class="cv-mount"></div>
+        <div v-if="video.phase !== 'on'" class="cv-join">
+          <template v-if="video.phase === 'joining'">
+            <p>{{ video.status || 'Joining…' }}</p>
+          </template>
+          <template v-else-if="role === 'student'">
+            <p>Your teacher has the class video on.</p>
+            <button class="cv-big" @click="joinAsStudent">Join the video</button>
+          </template>
+        </div>
+        <p v-if="video.error || (video.phase === 'on' && video.status)" class="cv-status" :class="{ err: !!video.error }">{{ video.error || video.status }}</p>
+        <!-- the camera background -->
+        <div v-if="bgOpen" class="cv-bg-menu" @click.stop>
+          <button :class="{ on: !video.background }" @click="pickBg(null)">None</button>
+          <button :class="{ on: video.background === 'blur' }" @click="pickBg('blur')">Blur</button>
+          <button v-if="bgImage" :class="{ on: video.background === bgImage }" @click="pickBg(bgImage)">My picture</button>
+          <button @click="bgFile?.click()">Choose a picture…</button>
+          <input ref="bgFile" type="file" accept="image/*" hidden @change="onBgFile" />
+        </div>
       </div>
-      <p v-if="video.error || (video.phase === 'on' && video.status)" class="cv-status" :class="{ err: !!video.error }">{{ video.error || video.status }}</p>
+      <!-- the controls, labelled the way Zoom labels them -->
+      <div v-if="video.phase === 'on'" class="cv-controls">
+        <button :class="{ off: !video.micOn }" :title="video.micOn ? 'Mute your microphone' : video.audio.joined ? 'Unmute your microphone' : 'Join the audio with your microphone'" @click="toggle('mic')">
+          <span>🎤</span>{{ video.micOn ? 'Mute' : 'Unmute' }}
+        </button>
+        <button :class="{ off: !video.camOn }" :title="video.camOn ? 'Turn your camera off' : 'Turn your camera on'" @click="toggle('cam')">
+          <span>📷</span>{{ video.camOn ? 'Stop video' : 'Start video' }}
+        </button>
+        <button :class="{ on: bgOpen }" title="Blur or replace what's behind you" @click="bgOpen = !bgOpen">
+          <span>🖼</span>Background
+        </button>
+        <button v-if="role === 'teacher'" :class="{ on: video.share.sending }" :title="video.share.sending ? 'Stop sharing' : 'Share a window with the class'" @click="toggle('share')">
+          <span>🖥</span>{{ video.share.sending ? 'Stop share' : 'Share' }}
+        </button>
+      </div>
     </FloatingWindow>
   </div>
 </template>
@@ -70,12 +90,39 @@ const props = defineProps({
   name: { type: String, default: '' },
 })
 
-const { video, join: joinVideo, leave, toggle, register } = useClassVideo()
+const { video, join: joinVideo, leave, toggle, register, setBackground, preload } = useClassVideo()
+
+// The camera background: none, blur, or a picture of your own (downscaled and
+// remembered on this device).
+const bgOpen = ref(false)
+const bgFile = ref(null)
+const BG_IMAGE_KEY = 'cv-background-image'
+const bgImage = ref((() => { try { return localStorage.getItem(BG_IMAGE_KEY) || '' } catch { return '' } })())
+function pickBg(bg) {
+  bgOpen.value = false
+  setBackground(bg)
+}
+async function onBgFile(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  const img = await createImageBitmap(file)
+  const scale = Math.min(1, 1280 / img.width, 720 / img.height)
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.width * scale)
+  c.height = Math.round(img.height * scale)
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+  bgImage.value = c.toDataURL('image/jpeg', 0.85)
+  try { localStorage.setItem(BG_IMAGE_KEY, bgImage.value) } catch { /* too big to remember; used this time */ }
+  pickBg(bgImage.value)
+}
 const tilesEl = ref(null)
 const shareEl = ref(null)
 onMounted(() => {
   register('tiles', tilesEl.value)
   register('share', shareEl.value)
+  // Fetch Zoom's files now, so starting or joining doesn't wait on them.
+  if (props.role === 'teacher' || props.join) preload()
 })
 
 const offered = computed(() => props.role === 'student' && !!props.join)
@@ -132,7 +179,21 @@ onBeforeUnmount(() => {
 .cv-screen-note button { font: inherit; border: 0; border-radius: 999px; padding: 4px 12px; background: #b91c1c; color: #fff; cursor: pointer; }
 .cv-big { font: inherit; font-size: 17px; font-weight: 700; padding: 10px 20px; border-radius: 10px; border: 0; background: #1f7a4f; color: #fff; cursor: pointer; }
 
+.cv-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .cv-mount { position: absolute; inset: 0; }
+.cv-controls { position: relative; z-index: 7; flex: 0 0 auto; display: flex; justify-content: center; gap: 2px; padding: 4px; background: #1f2937; }
+.cv-controls button {
+  font: 600 11px/1.2 system-ui, sans-serif; color: #e5e7eb; background: none; border: 0; border-radius: 6px;
+  padding: 3px 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 56px;
+}
+.cv-controls button span { font-size: 16px; }
+.cv-controls button:hover { background: #374151; }
+.cv-controls button.off span { filter: grayscale(1); opacity: 0.6; }
+.cv-controls button.off { color: #fca5a5; }
+.cv-controls button.on { background: #2563eb; color: #fff; }
+.cv-bg-menu { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 6px; border-radius: 8px; background: rgb(17 24 39 / 0.92); }
+.cv-bg-menu button { font: 600 12px system-ui, sans-serif; border: 1px solid #4b5563; border-radius: 6px; padding: 4px 10px; background: #374151; color: #f9fafb; cursor: pointer; }
+.cv-bg-menu button.on { background: #1f7a4f; border-color: #1f7a4f; }
 .cv-mount :deep(video-player-container.cv-tiles) {
   display: grid !important; position: relative; width: 100%; height: 100%;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); grid-auto-rows: 1fr; gap: 2px;

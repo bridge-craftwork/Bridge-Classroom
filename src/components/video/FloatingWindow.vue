@@ -14,8 +14,8 @@
       <span class="fw-title">{{ title }}</span>
       <span class="fw-actions">
         <slot name="actions" />
-        <button class="fw-icon" :title="collapsed ? 'Expand' : 'Collapse'" @pointerdown.stop @click="collapsed = !collapsed">
-          {{ collapsed ? '▢' : '–' }}
+        <button class="fw-icon" :title="collapsed ? 'Show the video window' : 'Hide the video window (the video keeps running)'" @pointerdown.stop @click="collapsed = !collapsed">
+          {{ collapsed ? 'Show' : 'Hide' }}
         </button>
       </span>
     </div>
@@ -134,5 +134,5 @@ onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('resize', c
 }
 .fw-actions :deep(button.off) { background: #b91c1c; }
 .fw-actions :deep(button.on) { background: #2563eb; }
-.fw-body { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+.fw-body { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
 </style>

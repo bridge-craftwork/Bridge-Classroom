@@ -7,7 +7,7 @@
 // Singleton pattern (module-level state) per project convention.
 
 import { reactive } from 'vue'
-import { createClassVideo } from '../utils/classVideo.js'
+import { createClassVideo, preloadClassVideo, savedBackground, saveBackground } from '../utils/classVideo.js'
 import { classTokens } from '../utils/zoomTokens.js'
 import { useTableSocket } from './useTableSocket.js'
 
@@ -23,6 +23,8 @@ const video = reactive({
   micOn: false,
   participants: [],
   share: { viewing: false, by: '', sending: false },
+  audio: { joined: false, muted: true },
+  background: savedBackground(), // null | 'blur' | data: URL
 })
 
 // Where the video draws: registered by ClassVideo.vue.
@@ -37,7 +39,15 @@ function hooks() {
     onParticipants: (p) => { video.participants = p },
     onCamera: (on) => { video.camOn = on },
     onShare: (s) => { video.share = s },
+    onAudio: (a) => { video.audio = a; video.micOn = a.joined && !a.muted },
   }
+}
+
+async function setBackground(bg) {
+  video.error = ''
+  video.background = bg || null
+  try { await impl?.setBackground(video.background) } catch (e) { video.error = e?.message || String(e) }
+  if (!impl) saveBackground(video.background)
 }
 
 async function join({ role, session, token, userName, camera = true }) {
@@ -72,7 +82,7 @@ async function leave() {
 
 /** Teacher: start the class video for this class session, and tell the class. */
 async function startClassVideo({ userId, userName, sessionId }) {
-  const t = await classTokens(userId, sessionId)
+  const [t] = await Promise.all([classTokens(userId, sessionId), preloadClassVideo()])
   await join({ role: 'teacher', session: sessionId, token: t.host, userName })
   classJoin = { session: sessionId, token: t.participant }
   socket.send({ t: 'stage_video', video: classJoin })
@@ -94,7 +104,7 @@ async function toggle(kind) {
   video.error = ''
   try {
     if (kind === 'cam') { video.camOn = !video.camOn; await impl?.setCamera(video.camOn) }
-    else if (kind === 'mic') { video.micOn = !video.micOn; await impl?.setMic(video.micOn) }
+    else if (kind === 'mic') await impl?.setMic(!video.micOn)
     else if (kind === 'share') { if (video.share.sending) await impl?.stopShare(); else await impl?.startShare() }
   } catch (e) {
     video.error = e?.message || String(e)
@@ -106,5 +116,5 @@ function register(name, el) {
 }
 
 export function useClassVideo() {
-  return { video, join, leave, startClassVideo, endClassVideo, republish, toggle, register }
+  return { video, join, leave, startClassVideo, endClassVideo, republish, toggle, register, setBackground, preload: preloadClassVideo }
 }
