@@ -54,3 +54,17 @@ describe('video check page', () => {
     w.unmount()
   })
 })
+
+describe('saving the class link', () => {
+  it('gives steps for this browser, and for the others on request', async () => {
+    const w = mount(View)
+    await flushPromises()
+    const step = w.findAll('.vc-step').find((s) => s.text().includes('Save your class link'))
+    expect(step.text()).toMatch(/You’re using/)
+    expect(step.find('a.vc-btn').attributes('href')).toMatch(/#\/play\/ABC123$/)
+    await step.find('.vc-link-btn').trigger('click')
+    expect(step.text()).toContain('Safari on iPad or iPhone')
+    expect(step.text()).toContain('Add to Home Screen')
+    w.unmount()
+  })
+})

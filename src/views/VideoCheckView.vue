@@ -4,7 +4,12 @@
        save their name, so on the day they only open the class link. Nothing
        here joins Zoom: it tests this device on its own. -->
   <div class="vc-page">
+    <div class="vc-brand">
+      <span class="vc-brand-name">♠ Bridge Classroom</span>
+      <span class="vc-brand-sub">Online bridge lessons</span>
+    </div>
     <header class="vc-head">
+      <p class="vc-kicker">Getting ready for your online lessons</p>
       <h1>Check your camera, microphone and sound</h1>
       <p>Do this on the <strong>same computer or iPad, in the same browser,</strong> you’ll use for class. It takes about two minutes, and nobody else can see or hear you.</p>
     </header>
@@ -144,6 +149,30 @@
         </div>
       </div>
     </div>
+
+    <!-- 7. Save the class link: instructions for the browser they're using -->
+    <section v-if="classLink" class="vc-step" :class="{ done: bookmarked }">
+      <h2><span class="vc-n">7</span> Save your class link</h2>
+      <p>So you can find class again next week. You’re using <strong>{{ browser.label }}</strong>:</p>
+      <ol class="vc-steps">
+        <li v-for="(line, i) in bookmarkSteps" :key="i" v-html="line"></li>
+      </ol>
+      <div class="vc-row">
+        <a class="vc-btn vc-primary" :href="classLink" target="_blank" rel="noopener">Open my class page ↗</a>
+        <button class="vc-btn" @click="copyClassLink">{{ linkCopied ? 'Copied ✓' : 'Copy the link' }}</button>
+        <button class="vc-btn" @click="bookmarked = true">{{ bookmarked ? 'Saved ✓' : 'I saved it' }}</button>
+      </div>
+      <p class="vc-muted">
+        Not working? Copy the link and email it to yourself: on class day, open that email and click it.
+        <button class="vc-link-btn" @click="showAllBrowsers = !showAllBrowsers">{{ showAllBrowsers ? 'Hide' : 'Show' }} the steps for other browsers</button>
+      </p>
+      <div v-if="showAllBrowsers" class="vc-others">
+        <div v-for="b in otherBrowsers" :key="b.key">
+          <strong>{{ b.label }}</strong>
+          <ol class="vc-steps"><li v-for="(line, i) in b.steps" :key="i" v-html="line"></li></ol>
+        </div>
+      </div>
+    </section>
 
     <!-- Done -->
     <section class="vc-step vc-final" :class="{ done: ready }">
@@ -421,9 +450,51 @@ const screenTips = computed(() => {
   return tips
 })
 
+// 7. Bookmarks: which browser this is, and how to save a link in it. The
+// bookmark is made on the class page itself (opened from here), so it saves
+// the class link, not this check page.
+const ua = navigator.userAgent
+const touchMac = /Mac/.test(ua) && navigator.maxTouchPoints > 1 // iPadOS reports as a Mac
+const ios = /iPad|iPhone/.test(ua) || touchMac
+const android = /Android/.test(ua)
+const mod = isMac && !ios ? '⌘' : 'Ctrl'
+const OPEN = 'Click <b>Open my class page</b> below. It opens in a new tab.'
+const KEYS = `On that page, press <b>${mod}</b> and <b>D</b> together.`
+const BROWSERS = {
+  chrome: { label: 'Chrome', steps: [OPEN, KEYS, 'Name it <b>Bridge class</b> and click <b>Done</b>.', `Next week: it’s on the bookmarks bar under the address bar. (Can’t see the bar? Press <b>${mod}</b>, <b>Shift</b> and <b>B</b> together.) Or click <b>⋮</b> at the top right → <b>Bookmarks and lists</b>.`] },
+  edge: { label: 'Microsoft Edge', steps: [OPEN, KEYS, 'Name it <b>Bridge class</b>, pick <b>Favorites bar</b> as the folder, and click <b>Done</b>.', `Next week: it’s on the favorites bar under the address bar. (Can’t see the bar? Press <b>${mod}</b>, <b>Shift</b> and <b>B</b> together.)`] },
+  firefox: { label: 'Firefox', steps: [OPEN, KEYS, 'Name it <b>Bridge class</b>, pick <b>Bookmarks Toolbar</b> as the folder, and click <b>Save</b>.', 'Next week: it’s on the bookmarks toolbar under the address bar, or click <b>☰</b> at the top right → <b>Bookmarks</b>.'] },
+  safari: { label: 'Safari', steps: [OPEN, KEYS, 'Name it <b>Bridge class</b>, choose <b>Favorites</b> for where to add it, and click <b>Add</b>.', 'Next week: it’s on the favorites bar under the address bar. Or use the <b>Bookmarks</b> menu at the top of the screen.'] },
+  ipadSafari: { label: 'Safari on iPad or iPhone', steps: ['Tap <b>Open my class page</b> below.', 'On that page, tap the <b>Share</b> button (a square with an arrow pointing up) at the top. On newer iPads, tap <b>⋯</b> first, then <b>Share</b>.', 'Scroll down and tap <b>Add to Home Screen</b>, name it <b>Bridge class</b>, and tap <b>Add</b>.', 'Next week: tap the <b>Bridge class</b> icon on your home screen, like any app.'] },
+  ipadChrome: { label: 'Chrome on iPad or iPhone', steps: ['Tap <b>Open my class page</b> below.', 'On that page, tap the <b>Share</b> button (a square with an arrow pointing up) in the address bar.', 'Tap <b>Add to Home Screen</b>, name it <b>Bridge class</b>, and tap <b>Add</b>.', 'Next week: tap the <b>Bridge class</b> icon on your home screen.'] },
+  android: { label: 'Chrome on Android', steps: ['Tap <b>Open my class page</b> below.', 'On that page, tap <b>⋮</b> at the top right.', 'Tap <b>Add to Home screen</b>, name it <b>Bridge class</b>, and tap <b>Add</b>.', 'Next week: tap the <b>Bridge class</b> icon on your home screen.'] },
+}
+const browserKey = ios
+  ? (/CriOS|EdgiOS|FxiOS/.test(ua) ? 'ipadChrome' : 'ipadSafari')
+  : android ? 'android'
+  : /Edg\//.test(ua) ? 'edge'
+  : /Firefox\//.test(ua) ? 'firefox'
+  : /Chrome\//.test(ua) ? 'chrome'
+  : /Safari\//.test(ua) ? 'safari'
+  : 'chrome'
+const browser = BROWSERS[browserKey]
+const bookmarkSteps = browser.steps
+const otherBrowsers = Object.entries(BROWSERS).filter(([k]) => k !== browserKey).map(([key, b]) => ({ key, ...b }))
+const showAllBrowsers = ref(false)
+const bookmarked = ref(false)
+const linkCopied = ref(false)
+async function copyClassLink() {
+  try {
+    await navigator.clipboard.writeText(classLink.value)
+    linkCopied.value = true
+    setTimeout(() => { linkCopied.value = false }, 2000)
+  } catch { /* clipboard unavailable: the link is shown at the bottom */ }
+}
+
 const ready = computed(() => (!!member.value || nameSaved.value) && screenOk.value && !!support.value?.video && !!support.value?.audio && camOk.value && micOk.value && soundOk.value)
 
 onMounted(async () => {
+  document.title = 'Bridge Classroom · Getting ready for online lessons'
   checkMember()
   window.addEventListener('resize', onResize)
   support.value = await classVideoSupport()
@@ -443,6 +514,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .vc-page { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; font-family: 'Segoe UI', system-ui, sans-serif; color: #1f2a24; font-size: 18px; line-height: 1.45; }
+.vc-brand { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; padding: 0 0 14px; margin-bottom: 18px; border-bottom: 2px solid #1f7a4f; }
+.vc-brand-name { font-size: 24px; font-weight: 800; color: #1f7a4f; }
+.vc-brand-sub { font-size: 18px; color: #46524b; }
+.vc-kicker { margin: 0 0 4px; font-size: 16px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #1f7a4f; }
 .vc-head h1 { font-size: 30px; margin: 0 0 8px; }
 .vc-head p { margin: 0 0 20px; color: #46524b; }
 .vc-step { background: #fff; border: 2px solid #dfe3dd; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
@@ -486,6 +561,10 @@ onBeforeUnmount(() => {
 .vc-corner.br { right: 0; bottom: 0; border-bottom-right-radius: 6px; }
 .vc-test-card { background: #fff; border-radius: 14px; padding: 18px 22px; max-width: 520px; margin: 0 80px; text-align: center; }
 .vc-test-hand { font-size: 22px; font-weight: 700; }
+.vc-steps { margin: 6px 0 10px; padding-left: 24px; }
+.vc-steps li { margin: 4px 0; }
+.vc-others { display: grid; gap: 10px; margin-top: 8px; padding: 10px 14px; background: #f6f7f4; border-radius: 10px; font-size: 16px; }
+a.vc-btn { text-decoration: none; display: inline-block; }
 .vc-link-btn { font: inherit; border: 0; background: none; padding: 0; color: #1f6f8b; text-decoration: underline; cursor: pointer; }
 @media (max-width: 520px) { .vc-input { min-width: 0; } }
 </style>
