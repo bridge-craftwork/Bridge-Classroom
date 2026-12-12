@@ -11,6 +11,9 @@ vi.mock('../../utils/classVideo.js', () => ({
   preloadClassVideo: async () => {},
   savedDevices: () => ({}),
   saveDevices: () => {},
+  savedBackground: () => null,
+  saveBackground: () => {},
+  previewBackground: async () => ({ stop: async () => {} }),
 }))
 const user = ref(null)
 const calls = []

@@ -46,6 +46,31 @@ export async function classVideoSupport() {
   }
 }
 
+/**
+ * Show this camera with a background (blur or a picture) inside `box`, without
+ * joining anything: the video check page's preview. Returns the track (call
+ * .stop()), or throws when the browser can't do backgrounds. The SDK only
+ * previews a background after a client's init, and draws it into its own
+ * video-player element.
+ */
+let previewClient = null
+export async function previewBackground(box, { cameraId, background }) {
+  const { default: ZoomVideo } = await loadSdk()
+  if (!previewClient) {
+    previewClient = ZoomVideo.createClient()
+    await previewClient.init('en-US', 'Global', { patchJsMedia: true, enforceVirtualBackground: true })
+  }
+  box.innerHTML = ''
+  const container = document.createElement('video-player-container')
+  const player = document.createElement('video-player')
+  container.appendChild(player)
+  box.appendChild(container)
+  const track = ZoomVideo.createLocalVideoTrack(cameraId || undefined)
+  const r = await track.start(player, background ? { imageUrl: background, cropped: true } : undefined)
+  if (r instanceof Error) throw r
+  return track
+}
+
 export function saveBackground(bg) {
   try { localStorage.setItem(BG_KEY, JSON.stringify(bg || null)) } catch { /* storage unavailable */ }
 }

@@ -45,7 +45,10 @@
     <section class="vc-step" :class="{ done: camOk, bad: camError }">
       <h2><span class="vc-n">3</span> Camera</h2>
       <p v-if="!camStream">Click the button. If your browser asks to use the camera, click <strong>Allow</strong>.</p>
-      <div v-if="camStream" class="vc-preview"><video ref="camEl" autoplay playsinline muted></video></div>
+      <div v-if="camStream || bgTrack || bgBusy" class="vc-preview">
+        <video v-show="!bgTrack && !bgBusy" ref="camEl" autoplay playsinline muted></video>
+        <div v-show="bgTrack || bgBusy" ref="bgCanvas" class="vc-bg-box"></div>
+      </div>
       <div class="vc-row">
         <button v-if="!camStream" class="vc-btn vc-primary" @click="startCamera">Turn on my camera</button>
         <label v-if="cameras.length > 1" class="vc-pick">Camera
@@ -57,6 +60,18 @@
       <p v-if="camStream && !camOk" class="vc-ask">Can you see yourself? <button class="vc-btn" @click="camOk = true">Yes</button></p>
       <p v-if="camOk" class="vc-good">✓ Camera works.</p>
       <p v-if="camError" class="vc-bad">{{ camError }}</p>
+      <div v-if="camOk" class="vc-bg">
+        <p><strong>Background</strong> (optional): blur what’s behind you, or put a picture there. You can change it in class too, with <strong>🖼 Background</strong>.</p>
+        <div class="vc-row">
+          <button class="vc-btn" :class="{ 'vc-on': !bg }" @click="pickBg(null)">None</button>
+          <button class="vc-btn" :class="{ 'vc-on': bg === 'blur' }" @click="pickBg('blur')">Blur</button>
+          <button v-if="bgImage" class="vc-btn" :class="{ 'vc-on': bg && bg === bgImage }" @click="pickBg(bgImage)">My picture</button>
+          <button class="vc-btn" @click="bgFile?.click()">Choose a picture…</button>
+          <input ref="bgFile" type="file" accept="image/*" hidden @change="onBgFile" />
+        </div>
+        <p v-if="bgBusy" class="vc-muted">Putting your background in place…</p>
+        <p v-if="bgError" class="vc-bad">{{ bgError }}</p>
+      </div>
     </section>
 
     <!-- 4. Microphone -->
@@ -144,7 +159,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { classVideoSupport, preloadClassVideo, savedDevices, saveDevices } from '../utils/classVideo.js'
+import { classVideoSupport, preloadClassVideo, savedDevices, saveDevices, savedBackground, saveBackground, previewBackground } from '../utils/classVideo.js'
 import { useUserStore } from '../composables/useUserStore.js'
 import { buildInviteUrl } from '../utils/inviteUrl.js'
 
@@ -244,6 +259,55 @@ async function startCamera() {
     if (pick.camera && e?.name === 'OverconstrainedError') { pick.camera = ''; return startCamera() }
     camError.value = why(e, 'camera')
   }
+}
+
+// The camera background, previewed with the class video's own software and
+// saved for class (the same storage the class video reads).
+const BG_IMAGE_KEY = 'cv-background-image'
+const bg = ref(savedBackground())
+const bgImage = ref((() => { try { return localStorage.getItem(BG_IMAGE_KEY) || '' } catch { return '' } })())
+const bgFile = ref(null)
+const bgCanvas = ref(null)
+const bgTrack = ref(null)
+const bgBusy = ref(false)
+const bgError = ref('')
+async function pickBg(choice) {
+  bgError.value = ''
+  bg.value = choice
+  saveBackground(choice)
+  await bgTrack.value?.stop().catch(() => {})
+  bgTrack.value = null
+  if (!choice) { if (!camStream.value) startCamera(); return }
+  bgBusy.value = true
+  // The plain preview lets go of the camera while the background preview has it.
+  camStream.value?.getTracks().forEach((t) => t.stop())
+  try {
+    await nextTick()
+    bgTrack.value = await previewBackground(bgCanvas.value, { cameraId: pick.camera, background: choice })
+  } catch (e) {
+    console.warn('[video check] background', e)
+    bgTrack.value = null
+    bgError.value = 'This browser can’t put a background behind you. Try Chrome or Edge on a computer; on this device, class works fine without one.'
+    bg.value = null
+    saveBackground(null)
+    startCamera()
+  } finally {
+    bgBusy.value = false
+  }
+}
+async function onBgFile(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  const img = await createImageBitmap(file)
+  const scale = Math.min(1, 1280 / img.width, 720 / img.height)
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.width * scale)
+  c.height = Math.round(img.height * scale)
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+  bgImage.value = c.toDataURL('image/jpeg', 0.85)
+  try { localStorage.setItem(BG_IMAGE_KEY, bgImage.value) } catch { /* too big to keep; used this time */ }
+  pickBg(bgImage.value)
 }
 
 // 4. Microphone: a level meter
@@ -369,6 +433,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   camStream.value?.getTracks().forEach((t) => t.stop())
+  bgTrack.value?.stop().catch(() => {})
   micStream.value?.getTracks().forEach((t) => t.stop())
   cancelAnimationFrame(raf)
   audioCtx?.close().catch(() => {})
@@ -395,6 +460,10 @@ onBeforeUnmount(() => {
 .vc-pick select { font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 8px; max-width: 340px; }
 .vc-preview { width: 100%; max-width: 420px; aspect-ratio: 4 / 3; background: #111; border-radius: 10px; overflow: hidden; margin: 8px 0; }
 .vc-preview video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.vc-bg-box { width: 100%; height: 100%; }
+.vc-bg-box :deep(video-player-container), .vc-bg-box :deep(video-player) { display: block; width: 100%; height: 100%; }
+.vc-bg { border-top: 1px solid #e3e6e1; margin-top: 12px; padding-top: 10px; }
+.vc-on { background: #1f7a4f; border-color: #1f7a4f; color: #fff; }
 .vc-meter { height: 18px; max-width: 420px; background: #e7ebe6; border-radius: 9px; overflow: hidden; margin: 10px 0; }
 .vc-meter div { height: 100%; background: #2e9a5f; transition: width 0.06s linear; }
 .vc-ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
