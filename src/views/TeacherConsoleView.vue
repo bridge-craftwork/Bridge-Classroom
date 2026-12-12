@@ -108,6 +108,14 @@
             </div>
           </div>
           <p v-if="zoom.error || video.error" class="tc-error">{{ zoom.error || video.error }}</p>
+          <div v-if="checkUrl" class="tc-video-check">
+            <strong>Before class:</strong> send students the video check page. They test their camera,
+            microphone and sound and save their name; it links to the class.
+            <div class="tc-present-actions">
+              <button class="tc-btn" @click="copyCheckUrl">{{ checkCopied ? 'Link copied ✓' : '🔗 Copy the video check link' }}</button>
+              <a class="tc-btn" :href="checkUrl" target="_blank" rel="noopener">Open it ↗</a>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -563,6 +571,17 @@ function stopWatching() {
 // always resolving to their open session — copyable straight from the console.
 const shareUrl = ref('')
 const copied = ref(false)
+// The students' video check page, carrying the class link (#/video-check?class=<code>).
+const hostCode = ref('')
+const checkUrl = computed(() => (hostCode.value ? buildInviteUrl(`#/video-check?class=${hostCode.value}`) : ''))
+const checkCopied = ref(false)
+async function copyCheckUrl() {
+  try {
+    await navigator.clipboard.writeText(checkUrl.value)
+    checkCopied.value = true
+    setTimeout(() => { checkCopied.value = false }, 2000)
+  } catch { /* clipboard unavailable: Open it still works */ }
+}
 async function fetchHostCode() {
   if (!currentUser.value) return null
   try {
@@ -572,6 +591,7 @@ async function fetchHostCode() {
     })
     const data = await res.json()
     if (data.code) {
+      hostCode.value = data.code
       shareUrl.value = buildInviteUrl(`#/play/${data.code}`)
       return data.code
     }
@@ -758,6 +778,8 @@ onBeforeUnmount(() => {
 .tc-video-form label { display: grid; gap: 4px; font-size: 14px; color: #33403a; }
 .tc-video-form input { font: inherit; padding: 8px 10px; border: 1px solid #ccd3cc; border-radius: 8px; }
 .tc-masked { -webkit-text-security: disc; }
+.tc-video-check { border-top: 1px solid #e3e6e1; padding-top: 12px; display: grid; gap: 8px; font-size: 14px; color: #33403a; }
+.tc-video-check a { text-decoration: none; }
 .tc-screen-anchor { position: absolute; pointer-events: none; }
 .tc-present-preview { height: 300px; background: #2b332e; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; }
 .tc-header-left, .tc-header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

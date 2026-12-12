@@ -7,6 +7,7 @@ const JoinCardView = () => import('../views/JoinCardView.vue')
 const TableLobbyView = () => import('../views/TableLobbyView.vue')
 const TeacherConsoleView = () => import('../views/TeacherConsoleView.vue')
 const StagePresenterView = () => import('../views/StagePresenterView.vue')
+const VideoCheckView = () => import('../views/VideoCheckView.vue')
 const TableView = () => import('../views/TableView.vue')
 
 const routes = [
@@ -68,6 +69,13 @@ const routes = [
     path: '/tables/present',
     name: 'tables-present',
     component: StagePresenterView
+  },
+  {
+    // Students check their camera, microphone and speakers for the class video
+    // before class (?class=<host code> adds their class link). No sign-in.
+    path: '/video-check',
+    name: 'video-check',
+    component: VideoCheckView
   },
   {
     // Catch-all: the main app layout handles lobby/collection/practice
