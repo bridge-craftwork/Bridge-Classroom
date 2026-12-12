@@ -51,3 +51,25 @@ export const saveZoomCredentials = (userId, key, secret) => worker('/credentials
 export const forgetZoomCredentials = (userId) => worker('/forget', userId)
 /** {host, participant, exp}: tokens for a class video session. */
 export const classTokens = (userId, session) => worker('/tokens', userId, { session })
+
+/**
+ * A class's early room, for students who arrive before the teacher: while the
+ * teacher's room is open (a time window kept in the Worker), {open: true,
+ * session, token}, a participant token for the session the teacher's console
+ * will join; otherwise {open: false}. Needs no sign-in: the class code is the key.
+ */
+export async function earlyRoom(classCode) {
+  try {
+    const res = await fetch(`${ZOOM_TOKENS_URL}/early`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ class: classCode }),
+    })
+    return res.ok ? await res.json() : { open: false }
+  } catch {
+    return { open: false }
+  }
+}
+
+/** The Zoom session name for a class: the same every week, so an early room and the teacher meet in it. */
+export const classSession = (hostCode, sessionId) => (hostCode ? `class-${hostCode}` : sessionId)

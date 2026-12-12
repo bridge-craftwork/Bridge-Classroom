@@ -1,8 +1,8 @@
 <template>
   <!-- A student's class page: the teacher's lesson page, the teacher's shared
        window, or their own table — one page that switches, instead of Zoom in
-       one window and the table in another. The class video's cameras float on
-       top while the teacher has it on. -->
+       one window and the table in another. The class video itself is on the
+       class page (TableLobbyView); this tells it where to draw the shared window. -->
   <div class="so-wrap">
     <div v-if="live" class="so-bar" role="tablist" aria-label="What to show">
       <button v-if="stage.doc" role="tab" :aria-selected="view === 'stage'" :class="{ on: view === 'stage' }" @click="view = 'stage'">
@@ -21,31 +21,17 @@
     <div v-show="!live || view === 'table'" class="so-table">
       <slot />
     </div>
-    <ClassVideo
-      v-if="stage.video || video.phase !== 'off'"
-      role="student"
-      :anchor="screenAnchor"
-      :show-screen="live && view === 'screen'"
-      :join="stage.video"
-      :name="name"
-    />
   </div>
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useStage } from '../../composables/useStage.js'
 import { useClassVideo } from '../../composables/useClassVideo.js'
 import StageView from './StageView.vue'
-import ClassVideo from '../video/ClassVideo.vue'
-
-defineProps({
-  /** The student's name, shown on their camera in the class video. */
-  name: { type: String, default: '' },
-})
 
 const { stage } = useStage()
-const { video } = useClassVideo()
+const { screen } = useClassVideo()
 const screenAnchor = ref(null)
 const live = computed(() => !!stage.value.doc || !!stage.value.video)
 // The console's Present | Screen | Tables switch sends everyone one way; a
@@ -57,6 +43,12 @@ watch(() => stage.value.focus, (f) => { view.value = VIEW[f] || 'table' })
 watch([() => !!stage.value.doc, () => !!stage.value.video], ([doc, vid]) => {
   if ((view.value === 'stage' && !doc) || (view.value === 'screen' && !vid)) view.value = 'table'
 })
+// Where the class video draws the teacher's shared window.
+watch([screenAnchor, () => live.value && view.value === 'screen'], ([el, show]) => {
+  screen.anchor = el
+  screen.show = show
+}, { immediate: true })
+onBeforeUnmount(() => { screen.anchor = null; screen.show = false })
 </script>
 
 <style scoped>

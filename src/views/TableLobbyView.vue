@@ -12,7 +12,7 @@
         >{{ userInitials }}</button>
       </div>
       <!-- the teacher's screen (PDF + ink from lesson-stage) when something is on stage -->
-      <StageOverlay :name="videoName">
+      <StageOverlay>
         <UnifiedTable server @exit="onExit" />
       </StageOverlay>
     </template>
@@ -155,6 +155,18 @@
 
     <!-- Identity menu (Switch User / edit name) — same panel as the main app;
          switching or signing out leaves the table and returns to re-authenticate. -->
+    <!-- The class video: here rather than in the table, so students who arrive
+         early can talk on video in the waiting room and stay in it as class starts. -->
+    <ClassVideo
+      v-if="classJoin || video.phase !== 'off'"
+      role="student"
+      :anchor="screen.anchor"
+      :show-screen="screen.show"
+      :join="classJoin"
+      :early="!teacherJoin"
+      :name="videoName"
+    />
+
     <SettingsPanel
       :visible="showSettings"
       @close="showSettings = false"
@@ -184,6 +196,10 @@ import { useRememberedTables } from '../composables/useRememberedTables.js'
 import { useUserStore } from '../composables/useUserStore.js'
 import { useInvitationJoin } from '../composables/useInvitationJoin.js'
 import SettingsPanel from '../components/SettingsPanel.vue'
+import ClassVideo from '../components/video/ClassVideo.vue'
+import { useStage } from '../composables/useStage.js'
+import { useClassVideo } from '../composables/useClassVideo.js'
+import { earlyRoom } from '../utils/zoomTokens.js'
 
 const GUEST_NAME_KEY = 'bridgeTableGuestName'
 const WAIT_POLL_MS = 10_000
@@ -441,23 +457,62 @@ function leaveToMainApp() {
   router.push('/')
 }
 
+// ── Class video ────────────────────────────────────────────────────────
+// The teacher's class video (from the stage), or before they start it, the
+// class's early room: open in a time window the Zoom token service keeps, so
+// students who arrive early can talk, as in a Zoom meeting that allows joining
+// before the host. Both are the same Zoom session, so nobody rejoins when the
+// teacher arrives. Once the teacher's video has been on, the early room is done
+// with: ending the video ends it for everyone.
+const { stage } = useStage()
+const { video, screen, leave: leaveVideo } = useClassVideo()
+const EARLY_POLL_MS = 30_000
+const early = ref(null)
+const teacherVideoSeen = ref(false)
+let earlyTimer = null
+// The teacher's video reaches only a student at the table.
+const teacherJoin = computed(() => (mode.value === 'joined' ? stage.value.video : null))
+watch(teacherJoin, (v) => { if (v) { teacherVideoSeen.value = true; early.value = null } })
+const classJoin = computed(() => teacherJoin.value || (teacherVideoSeen.value ? null : early.value))
+
+async function checkEarly() {
+  if (kind.value !== 'play' || !code.value || teacherVideoSeen.value || video.phase !== 'off') return
+  const r = await earlyRoom(code.value)
+  if (teacherVideoSeen.value) return
+  early.value = r.open ? { session: r.session, token: r.token } : null
+}
+function startEarlyChecks() {
+  stopEarlyChecks()
+  early.value = null
+  teacherVideoSeen.value = false
+  checkEarly()
+  earlyTimer = setInterval(checkEarly, EARLY_POLL_MS)
+}
+function stopEarlyChecks() {
+  if (earlyTimer) { clearInterval(earlyTimer); earlyTimer = null }
+}
+
 // ── Lifecycle ──────────────────────────────────────────────────────────
 
 watch(() => [route.params.hostCode, route.params.inviteCode], () => {
   // Route change (picker → code, or a new link pasted over this tab):
   // drop any live connection and start over.
   if (mode.value === 'joined') table.leave()
+  if (video.phase !== 'off') leaveVideo()
   resolveAndRoute()
+  startEarlyChecks()
 })
 
 onMounted(() => {
   userStore.initialize()
   resolveAndRoute()
+  startEarlyChecks()
 })
 
 onBeforeUnmount(() => {
   navEpoch++
   clearWaitTimer()
+  stopEarlyChecks()
   table.leave()
 })
 </script>
