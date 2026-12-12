@@ -29,6 +29,7 @@ pub mod table_tickets;
 pub mod teacher_dashboard;
 pub mod users;
 pub mod viewers;
+pub mod zoom;
 
 pub use admin::*;
 pub use announcements::*;
@@ -61,3 +62,4 @@ pub use table_tickets::*;
 pub use teacher_dashboard::*;
 pub use users::*;
 pub use viewers::*;
+pub use zoom::*;

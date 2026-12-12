@@ -12,7 +12,7 @@
         >{{ userInitials }}</button>
       </div>
       <!-- the teacher's screen (PDF + ink from lesson-stage) when something is on stage -->
-      <StageOverlay>
+      <StageOverlay :name="videoName">
         <UnifiedTable server @exit="onExit" />
       </StageOverlay>
     </template>
@@ -420,6 +420,11 @@ const showSettings = ref(false)
 const userName = computed(() => {
   const u = currentUser.value
   return u ? `${u.firstName} ${u.lastName}`.trim() : ''
+})
+// The name on this student's camera in the class video.
+const videoName = computed(() => {
+  const forced = typeof route.query.student === 'string' ? route.query.student.trim() : ''
+  return forced || userName.value || guestName.value.trim() || 'Student'
 })
 const userInitials = computed(() => {
   const u = currentUser.value

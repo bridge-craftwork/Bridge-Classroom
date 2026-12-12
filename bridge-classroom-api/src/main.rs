@@ -131,6 +131,8 @@ async fn main() -> anyhow::Result<()> {
         // supplied acting_user_id is on the cookie's device roster. There is
         // deliberately no user-search endpoint — a request can only be addressed
         // to someone whose id the caller already has (a table co-player).
+        // The class video: a note for the zoom-tokens Worker (signed-in teachers)
+        .route("/api/zoom/note", post(routes::mint_zoom_note))
         .route("/api/friends", get(routes::list_friends))
         .route("/api/friends/:user_id", delete(routes::remove_friend))
         .route(

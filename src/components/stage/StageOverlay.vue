@@ -1,35 +1,62 @@
 <template>
-  <!-- A student's class page: the teacher's screen when something is being
-       presented, their table otherwise — one page that switches, instead of
-       Zoom screen share in one window and the table in another. -->
+  <!-- A student's class page: the teacher's lesson page, the teacher's shared
+       window, or their own table — one page that switches, instead of Zoom in
+       one window and the table in another. The class video's cameras float on
+       top while the teacher has it on. -->
   <div class="so-wrap">
     <div v-if="live" class="so-bar" role="tablist" aria-label="What to show">
-      <button role="tab" :aria-selected="view === 'stage'" :class="{ on: view === 'stage' }" @click="view = 'stage'">
+      <button v-if="stage.doc" role="tab" :aria-selected="view === 'stage'" :class="{ on: view === 'stage' }" @click="view = 'stage'">
         <span class="so-dot" :class="{ off: !stage.presenter }"></span> Teacher’s screen
       </button>
+      <button v-if="stage.video" role="tab" :aria-selected="view === 'screen'" :class="{ on: view === 'screen' }" @click="view = 'screen'">
+        🖥 Shared window
+      </button>
       <button role="tab" :aria-selected="view === 'table'" :class="{ on: view === 'table' }" @click="view = 'table'">My table</button>
-      <span class="so-name">{{ stage.doc?.name }}<template v-if="stage.doc && stage.doc.pages > 1"> · page {{ stage.page }} of {{ stage.doc.pages }}</template></span>
+      <span v-if="view === 'stage'" class="so-name">{{ stage.doc?.name }}<template v-if="stage.doc && stage.doc.pages > 1"> · page {{ stage.page }} of {{ stage.doc.pages }}</template></span>
     </div>
-    <div v-show="live && view === 'stage'" class="so-stage">
+    <div v-if="stage.doc" v-show="view === 'stage'" class="so-stage">
       <StageView :doc="stage.doc" :page="stage.page" :view="stage.view" smooth :strokes="stage.strokes[String(stage.page)] || []" />
     </div>
+    <div v-show="live && view === 'screen'" ref="screenAnchor" class="so-stage so-screen"></div>
     <div v-show="!live || view === 'table'" class="so-table">
       <slot />
     </div>
+    <ClassVideo
+      v-if="stage.video || video.phase !== 'off'"
+      role="student"
+      :anchor="screenAnchor"
+      :show-screen="live && view === 'screen'"
+      :join="stage.video"
+      :name="name"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useStage } from '../../composables/useStage.js'
+import { useClassVideo } from '../../composables/useClassVideo.js'
 import StageView from './StageView.vue'
+import ClassVideo from '../video/ClassVideo.vue'
+
+defineProps({
+  /** The student's name, shown on their camera in the class video. */
+  name: { type: String, default: '' },
+})
 
 const { stage } = useStage()
-const live = computed(() => !!stage.value.doc)
-// The console's Present | Tables switch sends everyone one way or the other;
-// a student can still peek at the other (finishing a hand while listening).
-const view = ref(stage.value.focus === 'present' ? 'stage' : 'table')
-watch(() => stage.value.focus, (f) => { view.value = f === 'present' ? 'stage' : 'table' })
+const { video } = useClassVideo()
+const screenAnchor = ref(null)
+const live = computed(() => !!stage.value.doc || !!stage.value.video)
+// The console's Present | Screen | Tables switch sends everyone one way; a
+// student can still peek at the others (finishing a hand while listening).
+const VIEW = { present: 'stage', screen: 'screen', tables: 'table' }
+const view = ref(VIEW[stage.value.focus] || 'table')
+watch(() => stage.value.focus, (f) => { view.value = VIEW[f] || 'table' })
+// A tab whose content has gone away: back to the table.
+watch([() => !!stage.value.doc, () => !!stage.value.video], ([doc, vid]) => {
+  if ((view.value === 'stage' && !doc) || (view.value === 'screen' && !vid)) view.value = 'table'
+})
 </script>
 
 <style scoped>

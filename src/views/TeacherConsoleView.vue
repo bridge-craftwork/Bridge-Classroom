@@ -62,6 +62,51 @@
           />
           <p v-if="showStage && !ipad && presentError" class="tc-error tc-stage-error">{{ presentError }}</p>
         </div>
+
+        <!-- Screen: where the teacher's shared window shows (ClassVideo draws it here) -->
+        <div v-show="showScreen" ref="screenAnchor" class="tc-screen-anchor" :style="stageBox"></div>
+      </div>
+
+      <!-- The class video: cameras in a floating window, the shared window over the desk -->
+      <ClassVideo role="teacher" :anchor="screenAnchor" :show-screen="showScreen" />
+
+      <!-- The class video's settings: the teacher's Zoom credentials, start and end -->
+      <div v-if="showVideo" class="tc-modal-backdrop" @click.self="showVideo = false">
+        <div class="tc-card tc-present">
+          <h3>Class video</h3>
+          <p class="tc-muted">Cameras and microphones for the whole class, and a window you share, through Zoom. Students join from their class page with one tap; they don’t need Zoom accounts.</p>
+          <p v-if="zoom.checking" class="tc-muted">Checking your Zoom account…</p>
+          <template v-else-if="zoom.configured && !zoom.editing">
+            <p class="tc-video-acct">
+              Zoom Video SDK key {{ zoom.hint }}
+              <button class="tc-link" @click="zoom.editing = true">Change</button>
+              <button class="tc-link" @click="forgetZoom">Remove</button>
+            </p>
+            <p v-if="stage.video && video.phase === 'off'" class="tc-muted">The video is still on for the class; start it here to rejoin.</p>
+            <div class="tc-present-actions">
+              <button v-if="video.phase === 'off'" class="tc-btn tc-btn-primary" @click="startVideo">Start the class video</button>
+              <button v-else-if="video.phase === 'joining'" class="tc-btn" disabled>Starting…</button>
+              <template v-else>
+                <button class="tc-btn tc-btn-primary" @click="toggleVideo('share')">{{ video.share.sending ? 'Stop sharing' : '🖥 Share a window' }}</button>
+                <button class="tc-btn tc-btn-danger" @click="endVideo">End the video for everyone</button>
+              </template>
+            </div>
+          </template>
+          <form v-else class="tc-video-form" @submit.prevent="saveZoom">
+            <p class="tc-muted">
+              Your Zoom <strong>Video SDK</strong> key and secret, from Zoom’s developer site
+              (Build App → Video SDK). The class video is billed to that Zoom account. The secret
+              is kept encrypted and never comes back to a browser.
+            </p>
+            <label>SDK key <input v-model="zoom.key" autocomplete="off" spellcheck="false" /></label>
+            <label>SDK secret <input v-model="zoom.secret" type="password" autocomplete="new-password" /></label>
+            <div class="tc-present-actions">
+              <button type="submit" class="tc-btn tc-btn-primary" :disabled="!zoom.key.trim() || !zoom.secret.trim() || zoom.saving">{{ zoom.saving ? 'Saving…' : 'Save' }}</button>
+              <button v-if="zoom.configured" type="button" class="tc-btn" @click="zoom.editing = false">Cancel</button>
+            </div>
+          </form>
+          <p v-if="zoom.error || video.error" class="tc-error">{{ zoom.error || video.error }}</p>
+        </div>
       </div>
 
       <!-- Something the design has that isn't built yet -->
@@ -169,6 +214,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useStage } from '../composables/useStage.js'
 import StageView from '../components/stage/StageView.vue'
 import StagePresenter from '../components/stage/StagePresenter.vue'
+import ClassVideo from '../components/video/ClassVideo.vue'
+import { useClassVideo } from '../composables/useClassVideo.js'
+import { zoomStatus, saveZoomCredentials, forgetZoomCredentials } from '../utils/zoomTokens.js'
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
@@ -187,24 +235,87 @@ const API_KEY = import.meta.env.VITE_API_KEY || ''
 
 // ── The stage (Present) ──
 const { stage, pair, endStage, setFocus } = useStage()
-// The bar's Present | Tables switch: where the whole class looks (students can
-// still peek at the other).
-const presentMode = computed(() => stage.value.focus === 'present')
-// The teacher's own peek at the other side (the class stays put); a new switch
-// position ends it. What the console shows is the class's side unless peeking.
+// The bar's Present | Screen | Tables switch: where the whole class looks
+// (students can still peek at the others). Screen is the teacher's shared
+// window, through the class video.
+const mode = computed(() => (['present', 'screen'].includes(stage.value.focus) ? stage.value.focus : 'tables'))
+// The teacher's own peek (the class stays put): at the tables from the stage
+// or screen, or at the stage from the tables. A new switch position ends it.
 const peek = ref(false)
-watch(presentMode, () => { peek.value = false })
-watch(() => !!stage.value.doc, (up) => { if (!up && !presentMode.value) peek.value = false })
-const showStage = computed(() => presentMode.value !== peek.value)
+watch(mode, () => { peek.value = false })
+watch(() => !!stage.value.doc, (up) => { if (!up && mode.value === 'tables') peek.value = false })
+const shows = computed(() => (!peek.value ? mode.value : mode.value !== 'tables' ? 'tables' : 'present'))
+const showStage = computed(() => shows.value === 'present')
+const showScreen = computed(() => shows.value === 'screen')
 // The console's own presenter: connected once Present is first chosen, then
 // kept (hidden behind the tables) so switching back carries straight on.
 const presenterWanted = ref(false)
 const selfStatus = ref('idle')
 // Another presenter (lesson-stage on the iPad) is driving the stage.
 const ipad = computed(() => stage.value.presenter && selfStatus.value !== 'live')
-function setMode(mode) {
-  setFocus(mode)
+function setMode(m) {
+  setFocus(m)
+  // Screen with nothing shared yet: pick the window now (this click lets the
+  // browser ask).
+  if (m === 'screen' && video.phase === 'on' && !video.share.sending) toggleVideo('share')
 }
+
+// ── The class video (Zoom) ──
+const { video, startClassVideo, endClassVideo, republish, toggle: toggleVideo } = useClassVideo()
+const screenAnchor = ref(null)
+const showVideo = ref(false)
+const zoom = ref({ checking: false, configured: false, hint: '', editing: false, key: '', secret: '', saving: false, error: '' })
+async function openVideo() {
+  showVideo.value = true
+  zoom.value.error = ''
+  if (zoom.value.configured) return
+  zoom.value.checking = true
+  try {
+    const st = await zoomStatus(currentUser.value.id)
+    Object.assign(zoom.value, { configured: st.configured, hint: st.key_hint || '' })
+  } catch (e) {
+    zoom.value.error = e.message
+  } finally {
+    zoom.value.checking = false
+  }
+}
+async function saveZoom() {
+  Object.assign(zoom.value, { saving: true, error: '' })
+  try {
+    const st = await saveZoomCredentials(currentUser.value.id, zoom.value.key.trim(), zoom.value.secret.trim())
+    Object.assign(zoom.value, { configured: true, hint: st.key_hint || '', editing: false, key: '', secret: '' })
+  } catch (e) {
+    zoom.value.error = e.message
+  } finally {
+    zoom.value.saving = false
+  }
+}
+async function forgetZoom() {
+  if (!window.confirm('Remove your Zoom credentials from Bridge Classroom?')) return
+  try {
+    await forgetZoomCredentials(currentUser.value.id)
+    Object.assign(zoom.value, { configured: false, hint: '', editing: false })
+  } catch (e) {
+    zoom.value.error = e.message
+  }
+}
+async function startVideo() {
+  zoom.value.error = ''
+  const u = currentUser.value
+  try {
+    await startClassVideo({ userId: u.id, userName: `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Teacher', sessionId: sessionId.value })
+    showVideo.value = false
+  } catch (e) {
+    if (e.status === 409) Object.assign(zoom.value, { configured: false, editing: false })
+    zoom.value.error = e.message
+  }
+}
+async function endVideo() {
+  if (!window.confirm('End the class video for everyone?')) return
+  await endClassVideo()
+}
+// Sharing a window sends the class to it.
+watch(() => video.share.sending, (on) => { if (on && mode.value !== 'screen') setFocus('screen') })
 const showPresent = ref(false)
 const presentCode = ref('')
 const presentError = ref('')
@@ -292,14 +403,17 @@ watch([showStage, ipad, () => connected.value], async ([present, fromIpad, live]
   presenterWanted.value = true
 }, { immediate: true })
 
-watch([deskSize, layout, showStage, presenterWanted, ipad, () => !!lobby.value], () => nextTick(measureDesk), { flush: 'post' })
+watch([deskSize, layout, showStage, showScreen, presenterWanted, ipad, () => !!lobby.value], () => nextTick(measureDesk), { flush: 'post' })
+// A reconnected console: make sure the class still has the video's join details.
+watch(connected, (c) => { if (c) republish() })
 
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
   density: density.value,
   watchedId: kibitzTableId.value,
   waiting: waitingSecs.value,
-  mode: presentMode.value ? 'present' : 'tables',
+  mode: mode.value,
+  video: video.phase,
   peek: peek.value,
   hasStage: !!stage.value.doc,
   ipad: ipad.value,
@@ -325,7 +439,7 @@ function onDeskEvent(ev) {
     case 'action':
       return onAction(ev.id, t)
     case 'deskmode':
-      return setMode(ev.value === 'present' ? 'present' : 'tables')
+      return setMode(['present', 'screen'].includes(ev.value) ? ev.value : 'tables')
     case 'desklayout':
       density.value = ev.value
       return
@@ -353,6 +467,7 @@ function onAction(id, t) {
     case 'next': return deck.value.loaded && deck.value.board < deck.value.total && console_.nextBoard()
     case 'change-source': showPicker.value = true; return
     case 'present': return openPresent()
+    case 'video': return openVideo()
     case 'peek': peek.value = !peek.value; return
     case 'copy-link': return copyShareUrl()
     case 'end': return endSession()
@@ -546,6 +661,7 @@ function setSession(id) {
 // Leave the current session → back to the Start home state.
 function clearSession() {
   menu.value = null
+  if (video.phase !== 'off') endClassVideo()
   console_.detach()
   table.leave()
   sessionId.value = null
@@ -634,6 +750,12 @@ onBeforeUnmount(() => {
 .tc-present-actions a { text-decoration: none; }
 .tc-presence { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #9aa39d; margin-right: 6px; vertical-align: 0; }
 .tc-presence.on { background: #e53935; }
+.tc-video-acct { margin: 0; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.tc-link { font: inherit; border: 0; background: none; padding: 0; color: #1f6f8b; cursor: pointer; text-decoration: underline; }
+.tc-video-form { display: grid; gap: 10px; }
+.tc-video-form label { display: grid; gap: 4px; font-size: 14px; color: #33403a; }
+.tc-video-form input { font: inherit; padding: 8px 10px; border: 1px solid #ccd3cc; border-radius: 8px; }
+.tc-screen-anchor { position: absolute; pointer-events: none; }
 .tc-present-preview { height: 300px; background: #2b332e; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; }
 .tc-header-left, .tc-header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tc-title { margin: 0; font-size: 22px; }

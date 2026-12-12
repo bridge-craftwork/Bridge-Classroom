@@ -33,8 +33,22 @@ describe('stage frames', () => {
     s = applyStageFrame(s, { t: 'stage_ev', kind: 'focus', focus: 'present' })
     expect(s.focus).toBe('present')
     expect(applyStageFrame(s, { t: 'stage_ev', kind: 'focus', focus: 'zoom' }).focus).toBe('present')
+    expect(applyStageFrame(s, { t: 'stage_ev', kind: 'focus', focus: 'screen' }).focus).toBe('screen')
     // a service without the switch: the stage whenever something is on it
     expect(applyStageFrame(emptyStage(), { t: 'stage', doc, page: 1, strokes: {} }).focus).toBe('present')
+  })
+})
+
+describe('the class video', () => {
+  it('carries the join details in the snapshot and as a change', () => {
+    expect(emptyStage().video).toBeNull()
+    const v = { session: 'sess', token: 'a.b.c' }
+    expect(applyStageFrame(emptyStage(), { t: 'stage', doc: null, page: 0, strokes: {}, video: v, focus: 'screen' })).toMatchObject({ video: v, focus: 'screen' })
+    let s = applyStageFrame(emptyStage(), { t: 'stage_ev', kind: 'video', video: v })
+    expect(s.video).toEqual(v)
+    s = applyStageFrame(s, { t: 'stage_ev', kind: 'video', video: null })
+    expect(s.video).toBeNull()
+    expect(applyStageFrame(emptyStage(), { t: 'stage_ev', kind: 'video', video: { session: 1 } }).video).toBeNull()
   })
 })
 

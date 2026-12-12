@@ -88,6 +88,11 @@ assume a vendor is in the way (that mistake cost real time on 2026-07-30).
 | `game-parser.bridge-craftwork.com` | club-game result parsing | `localhost:8002` | `bridge-event-parser-service` |
 | `livekit.bridge-classroom.com` | LiveKit (audio) | `localhost:7880` | — |
 
+One more service is ours but not on the droplet: **`zoom-tokens`**, a Cloudflare
+Worker (repo `bridge-craftwork/zoom-tokens`) that holds each teacher's Zoom Video
+SDK key and secret, encrypted in KV, and signs the class video's tokens. See
+§Class video below.
+
 **`bridge-craftwork-platform` is the reference repo for all of it** (private):
 
 - `edge/Caddyfile` — the shared reverse proxy fronting every hostname above,
@@ -380,6 +385,29 @@ Users have one of three roles: `student`, `teacher`, `admin`. The lobby (`src/vi
 ### SyncStatus Visibility
 
 `SyncStatus.vue` only renders when `isOffline` or `hasError` is true. The healthy/synced/pending/syncing states are intentionally invisible — users shouldn't need to think about sync unless it's actively failing.
+
+### Class video (Zoom Video SDK)
+
+The console's **🎥 Class video** gives the class cameras, microphones and a shared
+window, through the **Zoom Video SDK** (a session of our own, not a Zoom meeting).
+The bar's switch becomes **Present | Screen | Tables**: Screen sends every student
+to the teacher's shared window. Students join from their class page with one tap,
+without Zoom accounts.
+
+- **Each teacher uses their own Video SDK key and secret**, so usage bills to their
+  Zoom account. They enter them once in the console. The **zoom-tokens Worker**
+  stores them encrypted and only ever returns tokens.
+- **Who is asking:** the Worker can't see our session cookie, so the browser first
+  gets a 5-minute note from `POST /api/zoom/note` (cookie + roster check + teacher
+  role), HMAC-signed with `ZOOM_NOTE_SECRET` (plist), which the Worker shares. The
+  endpoint answers 503 while that secret is unset.
+- **Students get the participant token from the teacher's console** over the table
+  service (`stage_video`, in the stage snapshot); see bridge-table-service
+  `docs/stage-protocol.md`.
+- Code: [classVideo.js](src/utils/classVideo.js) (the SDK, loaded on demand),
+  [zoomTokens.js](src/utils/zoomTokens.js), [useClassVideo.js](src/composables/useClassVideo.js),
+  [ClassVideo.vue](src/components/video/ClassVideo.vue). `VITE_ZOOM_TOKENS_URL`
+  overrides the Worker's address. Prototype: `bridge-craftwork/zoom-sdk-trial`.
 
 ### Cardplay Bots
 

@@ -46,6 +46,18 @@ vi.mock('../../composables/useStage.js', () => ({
     setFocus: (f) => { calls.push(['focus', f]); stage.value = { ...stage.value, focus: f } },
   }),
 }))
+const videoState = { phase: 'off', share: { viewing: false, by: '', sending: false }, error: '', status: '', participants: [] }
+vi.mock('../../composables/useClassVideo.js', async () => {
+  const { reactive } = await import('vue')
+  const video = reactive(videoState)
+  return {
+    useClassVideo: () => ({
+      video, startClassVideo: async () => {}, endClassVideo: async () => {}, republish: () => {},
+      toggle: (k) => { calls.push(['video', k]); if (k === 'share') video.share = { ...video.share, sending: !video.share.sending } },
+      register: () => {}, join: async () => {}, leave: async () => {},
+    }),
+  }
+})
 vi.mock('../../composables/useDealSourceResolver.js', () => ({ useDealSourceResolver: () => ({ materialize: async () => ({}) }) }))
 
 beforeEach(() => {
@@ -57,7 +69,7 @@ beforeEach(() => {
 
 async function mountConsole() {
   const View = (await import('../TeacherConsoleView.vue')).default
-  const w = mount(View, { global: { stubs: { UnifiedTable: true, DealSourcePicker: true, StageView: true, StagePresenter: true, TeacherClaimMenu: true } } })
+  const w = mount(View, { global: { stubs: { UnifiedTable: true, DealSourcePicker: true, StageView: true, StagePresenter: true, TeacherClaimMenu: true, ClassVideo: true } } })
   await flushPromises()
   return w
 }
@@ -114,6 +126,26 @@ describe('teacher console desk', () => {
     await w.find('[data-act="deskmode"][data-value="tables"]').trigger('click')
     await flushPromises()
     expect(w.find('.bg-chrome').text()).not.toContain('Back to')
+    w.unmount()
+  }, 20_000)
+
+  it('with the video on, Screen sends the class to the shared window and asks for one', async () => {
+    const { useClassVideo } = await import('../../composables/useClassVideo.js')
+    const { video } = useClassVideo()
+    video.phase = 'on'
+    const w = await mountConsole()
+    expect(w.find('.bg-chrome').text()).toContain('Video on')
+    await w.find('[data-act="deskmode"][data-value="screen"]').trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([['focus', 'screen'], ['video', 'share']])
+    expect(w.find('.tc-screen-anchor').attributes('style') || '').not.toContain('display: none')
+    // peeking at the tables from the screen
+    await w.find('[data-act="action"][data-id="peek"]').trigger('click')
+    await flushPromises()
+    expect(w.find('.tc-screen-anchor').attributes('style')).toContain('display: none')
+    expect(w.find('.bg-chrome').text()).toContain('Back to the screen')
+    video.phase = 'off'
+    video.share = { viewing: false, by: '', sending: false }
     w.unmount()
   }, 20_000)
 
