@@ -1,0 +1,227 @@
+// The class video, on the Zoom Video SDK: a custom session (not a Zoom
+// meeting) whose UI is ours. Camera tiles render into the floating window; the
+// teacher's shared window renders into the screen area. Loaded on demand (the
+// SDK is about 1.2 MB). Prototype: bridge-craftwork/zoom-sdk-trial.
+
+let sdk = null
+async function loadSdk() {
+  if (!sdk) sdk = await import('@zoom/videosdk')
+  return sdk
+}
+
+const isPlayer = (el) => el && el.nodeType === 1
+
+/**
+ * @param hooks.onStatus(text)
+ * @param hooks.onParticipants([{id, name, host, video}])
+ * @param hooks.onCamera(on)       the camera turned out not to start
+ * @param hooks.onShare({viewing, by, sending})
+ */
+export function createClassVideo({ onStatus, onParticipants, onCamera, onShare } = {}) {
+  let ZoomVideo, VideoQuality
+  let client = null
+  let stream = null
+  let container = null // camera tiles
+  let mountEl = null
+  let shareMount = null
+  let shareContainer = null // someone else's share
+  let shownShare = null
+  let previewEl = null // our own outgoing share
+  let role = 'student'
+
+  const me = () => client?.getCurrentUserInfo()?.userId
+  const tileFor = (userId) => container?.querySelector(`[data-user-id="${userId}"]`)
+
+  async function attach(userId) {
+    if (!container || tileFor(userId)) return
+    const user = client.getUser(userId)
+    const self = userId === me()
+    const tile = document.createElement('div')
+    tile.className = 'cv-tile' + (self ? ' self' : '') + (user?.isHost ? ' host' : '')
+    tile.dataset.userId = String(userId)
+    // Students see the teacher first and biggest; the teacher sees self first.
+    tile.style.order = role === 'student' ? (user?.isHost ? 0 : self ? 2 : 1) : self ? 0 : 1
+    const label = document.createElement('span')
+    label.className = 'cv-name'
+    label.textContent = (user?.displayName || 'Guest') + (self ? ' (you)' : '')
+    container.appendChild(tile)
+    const player = await stream.attachVideo(userId, VideoQuality.Video_360P)
+    if (isPlayer(player)) tile.append(player, label)
+    else tile.remove()
+  }
+
+  async function detach(userId) {
+    const out = await stream?.detachVideo(userId).catch(() => null)
+    ;(Array.isArray(out) ? out : [out]).forEach((el) => isPlayer(el) && el.remove())
+    tileFor(userId)?.remove()
+  }
+
+  function syncParticipants() {
+    onParticipants?.(client.getAllUser().map((u) => ({ id: u.userId, name: u.displayName, host: u.isHost, video: u.bVideoOn })))
+  }
+
+  function reportShare() {
+    let by = ''
+    try { by = shownShare != null ? client?.getUser(shownShare)?.displayName || '' : '' } catch { /* gone */ }
+    onShare?.({ viewing: shownShare != null, by, sending: !!previewEl })
+  }
+
+  async function showShare(userId) {
+    if (!shareContainer || shownShare === userId) return
+    if (shownShare != null) await hideShare()
+    shownShare = userId
+    const player = await stream.attachShareView(userId)
+    if (isPlayer(player)) shareContainer.appendChild(player)
+    else shownShare = null
+    reportShare()
+  }
+
+  async function hideShare() {
+    const id = shownShare
+    shownShare = null
+    if (id != null) {
+      const out = await stream?.detachShareView(id).catch(() => null)
+      ;(Array.isArray(out) ? out : [out]).forEach((el) => isPlayer(el) && el.remove())
+    }
+    if (shareContainer) shareContainer.innerHTML = ''
+    reportShare()
+  }
+
+  function endOwnShare() {
+    previewEl?.remove()
+    previewEl = null
+    reportShare()
+  }
+
+  function listen() {
+    client.on('peer-video-state-change', async ({ action, userId }) => {
+      if (action === 'Start') await attach(userId)
+      else await detach(userId)
+      syncParticipants()
+    })
+    client.on('user-added', syncParticipants)
+    client.on('user-updated', syncParticipants)
+    client.on('user-removed', (users) => {
+      users.forEach((u) => tileFor(u.userId)?.remove())
+      syncParticipants()
+    })
+    client.on('active-share-change', async ({ state, userId }) => {
+      if (userId === me()) return
+      if (state === 'Active') await showShare(userId)
+      else if (userId === shownShare) await hideShare()
+    })
+    // The browser's own "Stop sharing" bar, or the shared window closing.
+    client.on('passively-stop-share', endOwnShare)
+    client.on('connection-change', (p) => {
+      if (p.state === 'Reconnecting') onStatus?.('Reconnecting…')
+      else if (p.state === 'Connected') onStatus?.('Connected')
+      else if (p.state === 'Closed') onStatus?.(p.reason === 'ended by host' ? 'The teacher ended the video.' : 'The video has ended.')
+      else if (p.state === 'Fail') onStatus?.('The video connection failed.')
+    })
+  }
+
+  return {
+    /**
+     * Join the class video.
+     * @param opts.mount       element for the camera tiles
+     * @param opts.shareMount  element for the shared screen
+     * @param opts.role        'teacher' (host token) | 'student'
+     * @param opts.camera      start the camera (default true)
+     */
+    async join({ mount, shareMount: sm, role: r, userName, session, token, camera = true }) {
+      ;({ default: ZoomVideo, VideoQuality } = await loadSdk())
+      role = r
+      mountEl = mount
+      shareMount = sm
+      if (!ZoomVideo.checkSystemRequirements().video) throw new Error('This browser can’t show the class video.')
+      client = ZoomVideo.createClient()
+      listen()
+      onStatus?.('Joining the class video…')
+      // enforceVirtualBackground: works without SharedArrayBuffer, which would
+      // need COOP/COEP headers on the whole site.
+      await client.init('en-US', 'Global', { patchJsMedia: true, leaveOnPageUnload: true, enforceVirtualBackground: true })
+      await client.join(session, token, userName || 'Guest')
+      stream = client.getMediaStream()
+
+      container = document.createElement('video-player-container')
+      container.className = 'cv-tiles cv-tiles-' + r
+      mount.appendChild(container)
+      if (shareMount) {
+        shareContainer = document.createElement('video-player-container')
+        shareContainer.className = 'cv-share-view'
+        shareMount.appendChild(shareContainer)
+      }
+      // Only the teacher shares.
+      if (r === 'teacher') await stream.lockShare(true).catch(() => {})
+      for (const u of client.getAllUser()) {
+        if (u.bVideoOn && u.userId !== me()) await attach(u.userId)
+      }
+      const active = stream.getActiveShareUserId?.()
+      if (active && active !== me()) await showShare(active)
+
+      // Hear the class straight away, with the microphone muted. Without
+      // microphone permission, listen only.
+      await stream.startAudio({ mute: true }).catch(() => stream.startAudio({ speakerOnly: true }).catch(() => {}))
+
+      let started = false
+      if (camera) {
+        // startVideo has occasionally never settled; don't hold the join on it.
+        started = await Promise.race([
+          stream.startVideo().then(() => true, () => false),
+          new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
+        ])
+        if (started) await attach(me())
+      }
+      onCamera?.(started)
+      syncParticipants()
+      onStatus?.('')
+    },
+    async setCamera(on) {
+      if (!stream) return
+      if (on) { await stream.startVideo(); await attach(me()) }
+      else { await stream.stopVideo(); await detach(me()) }
+    },
+    async setMic(on) {
+      if (!stream) return
+      if (on) await stream.unmuteAudio()
+      else await stream.muteAudio()
+    },
+    /** Share a window (the browser asks which; windows are offered first). */
+    async startShare() {
+      if (!stream) throw new Error('Start the video first.')
+      if (previewEl) return
+      const el = document.createElement(stream.isStartShareScreenWithVideoElement() ? 'video' : 'canvas')
+      el.className = 'cv-share-preview'
+      shareMount?.appendChild(el)
+      previewEl = el
+      try {
+        await stream.startShareScreen(el, { displaySurface: 'window', hideShareAudioOption: true })
+      } catch (e) {
+        endOwnShare()
+        const why = e?.reason || e?.message || ''
+        if (/denied|cancel|NotAllowed|Permission/i.test(why)) return // the picker was cancelled
+        throw new Error(why || 'Couldn’t share the window.')
+      }
+      reportShare()
+    },
+    async stopShare() {
+      if (!previewEl) return
+      try { await stream?.stopShareScreen() } catch { /* already stopped */ }
+      endOwnShare()
+    },
+    async leave() {
+      try { await client?.leave(role === 'teacher') } catch { /* gone */ }
+      try { ZoomVideo?.destroyClient() } catch { /* gone */ }
+      if (mountEl) mountEl.innerHTML = ''
+      if (shareMount) shareMount.innerHTML = ''
+      previewEl = null
+      shareContainer = null
+      shownShare = null
+      container = null
+      stream = null
+      client = null
+      onShare?.({ viewing: false, by: '', sending: false })
+      onParticipants?.([])
+    },
+  }
+}

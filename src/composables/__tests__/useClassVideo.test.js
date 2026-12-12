@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+// The class video: the teacher's console gets tokens, joins as host and hands
+// the class the participant token over the table socket; ending it takes it back.
+
+const sent = []
+vi.mock('../useTableSocket.js', () => ({ useTableSocket: () => ({ send: (m) => { sent.push(m); return true } }) }))
+const tokens = vi.fn(async () => ({ host: 'HOST', participant: 'PART', exp: 1 }))
+vi.mock('../../utils/zoomTokens.js', () => ({ classTokens: (...a) => tokens(...a) }))
+const joins = []
+let shareHook = null
+vi.mock('../../utils/classVideo.js', () => ({
+  createClassVideo: (hooks) => {
+    shareHook = hooks.onShare
+    return {
+      join: async (o) => { joins.push(o); hooks.onCamera(true) },
+      leave: async () => {},
+      startShare: async () => hooks.onShare({ viewing: false, by: '', sending: true }),
+      stopShare: async () => hooks.onShare({ viewing: false, by: '', sending: false }),
+      setCamera: async () => {}, setMic: async () => {},
+    }
+  },
+}))
+
+const { useClassVideo } = await import('../useClassVideo.js')
+
+describe('useClassVideo', () => {
+  beforeEach(() => { sent.length = 0; joins.length = 0 })
+
+  it('the teacher starts it, joins as host and gives the class the participant token', async () => {
+    const v = useClassVideo()
+    v.register('tiles', document.createElement('div'))
+    v.register('share', document.createElement('div'))
+    await v.startClassVideo({ userId: 'u1', userName: 'Rick', sessionId: 'sess-9' })
+    expect(tokens).toHaveBeenCalledWith('u1', 'sess-9')
+    expect(joins[0]).toMatchObject({ role: 'teacher', session: 'sess-9', token: 'HOST', userName: 'Rick' })
+    expect(sent).toEqual([{ t: 'stage_video', video: { session: 'sess-9', token: 'PART' } }])
+    expect(v.video.phase).toBe('on')
+    // a reconnect re-sends the join details
+    v.republish()
+    expect(sent).toHaveLength(2)
+    // sharing
+    await v.toggle('share')
+    expect(v.video.share.sending).toBe(true)
+    await v.toggle('share')
+    expect(v.video.share.sending).toBe(false)
+    // ending takes it away from the class
+    await v.endClassVideo()
+    expect(sent.at(-1)).toEqual({ t: 'stage_video', video: null })
+    expect(v.video.phase).toBe('off')
+    v.republish()
+    expect(sent.at(-1)).toEqual({ t: 'stage_video', video: null })
+    expect(shareHook).toBeTypeOf('function')
+  })
+
+  it('a student joins with the token from the stage', async () => {
+    const v = useClassVideo()
+    await v.join({ role: 'student', session: 'sess-9', token: 'PART', userName: 'Ana' })
+    expect(joins[0]).toMatchObject({ role: 'student', token: 'PART', userName: 'Ana' })
+    expect(sent).toEqual([])
+    await v.leave()
+    expect(v.video.phase).toBe('off')
+  })
+})

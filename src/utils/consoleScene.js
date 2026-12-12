@@ -65,18 +65,25 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.density    '4-up' | 'Summary' (the bar's switch)
  * @param opts.watchedId  the table being watched full size
  * @param opts.waiting    tableId → seconds the seat to act has been thinking
- * @param opts.mode       'present' | 'tables' — the class's focus (the bar's switch)
- * @param opts.peek       true while the teacher looks at the other side than the class
+ * @param opts.mode       'present' | 'screen' | 'tables' — the class's focus (the bar's switch)
+ * @param opts.peek       true while the teacher looks somewhere other than the class
  * @param opts.hasStage   true while a page is up (so Tables can peek at it)
  * @param opts.ipad       true while a presenter other than this console is connected
+ * @param opts.video      'off' | 'joining' | 'on' — this console's class video (Screen needs it)
  * @param opts.alias      name → display name (recording-safe aliases), or null
  * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat }
  */
 export function consoleScene(lobby, opts = {}) {
   const deck = opts.deck || { loaded: false }
   const density = String(opts.density || '').toLowerCase() === 'summary' ? 'Summary' : '4-up'
-  const present = opts.mode === 'present'
-  const showsStage = present !== !!opts.peek
+  const mode = ['present', 'screen'].includes(opts.mode) ? opts.mode : 'tables'
+  const away = mode !== 'tables' // the class is off their tables
+  // What the teacher sees: the class's side, or (peeking) the tables from the
+  // stage or screen, or the stage from the tables.
+  const shows = !opts.peek ? mode : away ? 'tables' : 'present'
+  const videoOn = opts.video === 'on'
+  const label = { present: 'Present', screen: 'Screen', tables: 'Tables' }
+  const where = { present: 'the stage', screen: 'the screen', tables: 'the tables' }
   const tables = (lobby?.tables || [])
     .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias }))
     .filter(Boolean)
@@ -97,15 +104,16 @@ export function consoleScene(lobby, opts = {}) {
       { t: 'button', text: deck.loaded ? 'Deal source…' : 'Load deal source…', id: 'change-source' },
     ],
     right: [
-      // where the whole class looks: the stage or their tables
-      { t: 'seg', act: 'deskmode', items: ['Present', 'Tables'], active: present ? 'Present' : 'Tables' },
+      // where the whole class looks: the stage, the teacher's shared window, or their tables
+      { t: 'seg', act: 'deskmode', items: videoOn || mode === 'screen' ? ['Present', 'Screen', 'Tables'] : ['Present', 'Tables'], active: label[mode] },
       // the teacher's own peek at the other side, without moving the class
-      ...(present || opts.hasStage
+      ...(away || opts.hasStage
         ? [{ t: 'button', id: 'peek', style: opts.peek ? 'primary' : undefined,
-            text: opts.peek ? `👁 Back to ${present ? 'the stage' : 'the tables'}` : `👁 Peek at ${present ? 'tables' : 'the stage'}`,
+            text: opts.peek ? `👁 Back to ${where[mode]}` : `👁 Peek at ${away ? 'tables' : 'the stage'}`,
             title: 'Look at the other side yourself; the class stays where it is' }]
         : []),
-      ...(showsStage ? [] : [{ t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density }]),
+      ...(shows !== 'tables' ? [] : [{ t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density }]),
+      { t: 'button', id: 'video', text: videoOn ? '🎥 Video on' : opts.video === 'joining' ? '🎥 Starting…' : '🎥 Class video', style: videoOn ? 'primary' : undefined, title: 'The class video: cameras, microphones, and sharing a window (Zoom)' },
       { t: 'button', text: opts.ipad ? '📱 iPad connected' : '📱 Pair iPad…', style: opts.ipad ? 'primary' : undefined, id: 'present', title: 'Present from lesson-stage on your iPad (or a second screen): get a pairing code' },
       { t: 'button', text: opts.copied ? 'Link copied ✓' : '🔗 Class link', id: 'copy-link', title: 'Copy the class link for students' },
       { t: 'button', text: 'End', style: 'danger', id: 'end', title: 'End the class session' },

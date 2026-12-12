@@ -11,8 +11,14 @@ export const STAGE_WS = WS_URL
 export const blobUrl = (hash) => `${STAGE_HTTP}/stage/blob/${hash}`
 
 export function emptyStage() {
-  return { doc: null, page: 0, strokes: {}, presenter: false, view: null, focus: 'tables' }
+  return { doc: null, page: 0, strokes: {}, presenter: false, view: null, focus: 'tables', video: null }
 }
+
+/** Where the console's Present | Screen | Tables switch can send the class. */
+export const FOCI = ['present', 'screen', 'tables']
+
+/** The class video's join details, `{session, token}`, or null. */
+const cleanVideo = (v) => (v && typeof v.session === 'string' && typeof v.token === 'string' ? { session: v.session, token: v.token } : null)
 
 /**
  * Fold one stage frame into the state (returns a new object; the old one is untouched).
@@ -22,10 +28,10 @@ export function applyStageFrame(state, msg) {
   if (!msg) return state
   if (msg.t === 'stage' || msg.t === 'stage_welcome') {
     const s = msg.t === 'stage' ? msg : msg.stage || {}
-    // `focus`: where the console's Present | Tables switch sends the class (a
-    // service without the switch: the stage whenever something is on it)
-    const focus = s.focus === 'present' || s.focus === 'tables' ? s.focus : s.doc ? 'present' : 'tables'
-    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null, focus }
+    // `focus`: where the console's switch sends the class (a service without
+    // the switch: the stage whenever something is on it)
+    const focus = FOCI.includes(s.focus) ? s.focus : s.doc ? 'present' : 'tables'
+    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null, focus, video: cleanVideo(s.video) }
   }
   if (msg.t !== 'stage_ev') return state
   const key = String(msg.page)
@@ -43,7 +49,8 @@ export function applyStageFrame(state, msg) {
       return { ...state, strokes: next }
     }
     case 'presenter': return { ...state, presenter: !!msg.connected }
-    case 'focus': return msg.focus === 'present' || msg.focus === 'tables' ? { ...state, focus: msg.focus } : state
+    case 'focus': return FOCI.includes(msg.focus) ? { ...state, focus: msg.focus } : state
+    case 'video': return { ...state, video: cleanVideo(msg.video) }
     default: return state
   }
 }

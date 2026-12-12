@@ -106,6 +106,12 @@ pub struct Config {
     /// Set `COOKIE_SECURE=false` for plain-http local dev if the browser
     /// refuses to store the cookie; defaults to true.
     pub cookie_secure: bool,
+
+    /// HMAC secret shared with the zoom-tokens Worker (optional). The API signs
+    /// a short note naming a signed-in teacher (POST /api/zoom/note); the Worker
+    /// checks it offline before using that teacher's Zoom credentials. When
+    /// unset, the note endpoint answers 503 and the class video is unavailable.
+    pub zoom_note_secret: Option<String>,
 }
 
 impl Config {
@@ -206,6 +212,10 @@ impl Config {
             .filter(|s| !s.trim().is_empty());
 
         // Defaults to true (prod). Only an explicit "false"/"0" disables it.
+        let zoom_note_secret = env::var("ZOOM_NOTE_SECRET")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
         let cookie_secure = env::var("COOKIE_SECURE")
             .map(|v| !matches!(v.trim(), "false" | "0"))
             .unwrap_or(true);
@@ -234,6 +244,7 @@ impl Config {
             card_pdf_url,
             card_pdf_key,
             cookie_secure,
+            zoom_note_secret,
         })
     }
 
