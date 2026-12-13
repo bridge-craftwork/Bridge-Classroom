@@ -72,6 +72,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.video      'off' | 'joining' | 'on' — this console's class video (Screen needs it)
  * @param opts.alias      name → display name (recording-safe aliases), or null
  * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat }
+ * @param opts.teacher    the teacher's first name, for the bar's title ("Rick’s class")
  */
 export function consoleScene(lobby, opts = {}) {
   const deck = opts.deck || { loaded: false }
@@ -95,7 +96,7 @@ export function consoleScene(lobby, opts = {}) {
 
   const chrome = {
     left: [
-      { t: 'brand', text: '♠ Class' },
+      { t: 'brand', text: opts.teacher ? `♠ ${opts.teacher}’s class` : '♠ Class' },
       deck.loaded
         ? { t: 'source', text: deck.label || 'Deal set', sub: `Board ${deck.board} of ${deck.total}` }
         : { t: 'source', text: 'No deal loaded', sub: 'Pick a deal source' },
@@ -118,7 +119,7 @@ export function consoleScene(lobby, opts = {}) {
       { t: 'button', text: opts.copied ? 'Link copied ✓' : '🔗 Class link', id: 'copy-link', title: 'Copy the class link for students' },
       { t: 'button', text: 'End', style: 'danger', id: 'end', title: 'End the class session' },
     ],
-    lines: { standard: 2 },
+    lines: { wide: 2, standard: 2, tall: 2 }, // two lines: the bar no longer fits on one
   }
 
   const lobbyLines = [
