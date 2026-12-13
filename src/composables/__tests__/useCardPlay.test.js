@@ -282,6 +282,14 @@ describe('useCardPlay', () => {
     expect(invalid.message).toMatch(/9 more tricks/)
     const undecided = await cp.validateClaim(9, { checker: { checkClaim: async () => ({ verdict: 'undecided' }) } })
     expect(undecided).toMatchObject({ accepted: false, verdict: 'undecided' })
+    // too complex to prove: double dummy decides
+    const undecidedButDd = { checkClaim: async () => ({ verdict: 'undecided' }) }
+    const ddYes = await cp.validateClaim(9, { checker: { ...undecidedButDd, makable: async () => ({ makable: 9 }) } })
+    expect(ddYes).toMatchObject({ accepted: true, verdict: 'valid' })
+    const ddNo = await cp.validateClaim(9, { checker: { ...undecidedButDd, makable: async () => ({ makable: 8 }) } })
+    expect(ddNo).toMatchObject({ accepted: false, verdict: 'invalid' })
+    const ddBroken = await cp.validateClaim(9, { checker: { ...undecidedButDd, makable: async () => { throw new Error('x') } } })
+    expect(ddBroken).toMatchObject({ accepted: false, verdict: 'undecided' })
     const broken = await cp.validateClaim(9, { checker: { checkClaim: async () => { throw new Error('no wasm') } } })
     expect(broken).toMatchObject({ accepted: false, verdict: 'error' })
     expect(cp.playComplete.value).toBe(false)
