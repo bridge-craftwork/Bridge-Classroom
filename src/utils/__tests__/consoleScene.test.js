@@ -87,4 +87,8 @@ describe('consoleScene', () => {
     expect(screen.chrome.right.find((p) => p.id === 'video').text).toBe('🎥 Video on')
     expect(scene.chrome.left[1]).toMatchObject({ t: 'source', text: 'No deal loaded' })
   })
+  it('names the class after its teacher', () => {
+    expect(consoleScene(null, { teacher: 'Rick' }).chrome.left[0]).toEqual({ t: 'brand', text: '♠ Rick’s class' })
+    expect(consoleScene(null).chrome.left[0]).toEqual({ t: 'brand', text: '♠ Class' })
+  })
 })

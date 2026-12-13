@@ -430,6 +430,7 @@ const scene = computed(() => consoleScene(lobby.value, {
   hasStage: !!stage.value.doc,
   ipad: ipad.value,
   copied: copied.value,
+  teacher: currentUser.value?.firstName || '',
   settings: { ...settings.value, waitToSeat: waitToSeat.value },
 }))
 const byName = (name) => (lobby.value?.tables || []).find((t) => tableName(t.table_id) === name) || null
