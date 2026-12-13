@@ -203,11 +203,13 @@ export function getSolverClient() {
  *   { accepted, verdict, message, stamp }
  * verdict ∈ 'valid' | 'invalid' | 'undecided' | 'error'. Anything but 'valid'
  * is a refusal with a reason; a checker that can't run refuses rather than
- * waving the claim through.
+ * waving the claim through. When the checker runs out of time ('undecided'),
+ * double dummy decides (ddFallback).
  */
 export async function validateClaimAt(pos, additional, checker = getSolverClient()) {
   try {
-    const { verdict } = await checker.checkClaim({ ...pos, additional })
+    let { verdict } = await checker.checkClaim({ ...pos, additional })
+    if (verdict === 'undecided') verdict = await ddFallback(pos, additional, checker)
     return { accepted: verdict === 'valid', verdict, message: claimRejectionMessage(verdict, additional), stamp: pos.stamp }
   } catch (err) {
     if (typeof console !== 'undefined') {
@@ -215,6 +217,22 @@ export async function validateClaimAt(pos, additional, checker = getSolverClient
       console.warn('[claim] check failed:', err.message)
     }
     return { accepted: false, verdict: 'error', message: claimRejectionMessage('error', additional), stamp: pos.stamp }
+  }
+}
+
+/**
+ * Too complex to prove in time: judge the claim by double dummy instead (the
+ * actual layout, best play from here). This is a classroom, not a tournament,
+ * so a student who just wants to end the hand and see the cards may. The
+ * table service applies the same rule (bridge-table-service claims.rs).
+ */
+async function ddFallback(pos, additional, checker) {
+  if (typeof checker.makable !== 'function') return 'undecided'
+  try {
+    const { makable } = await checker.makable(pos)
+    return makable >= additional ? 'valid' : 'invalid'
+  } catch {
+    return 'undecided'
   }
 }
 
