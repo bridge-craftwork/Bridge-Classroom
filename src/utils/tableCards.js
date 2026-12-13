@@ -6,6 +6,8 @@
 // A side's choice is a key string, which is also the <select> value:
 //   ''              the scenario's card (SCENARIO_DEFAULT)
 //   'bba:<name>'    a BBA card by name, e.g. 'bba:21GF-GIB'
+//   'stock:<name>'  a card only Rusty has built in (RUSTY_STOCK_CARDS), e.g.
+//                   'stock:Standard-Modern-Precision'; BBA is sent its .bbsa text
 //   'mine:<cardId>' a card saved in Bridge Classroom (convention_cards.id)
 //
 // Both bots can play any of them: Rusty takes a user's card as `{ json }`, and
@@ -19,6 +21,15 @@ import { botReport } from '@bridge-craftwork/convention-card/js/botReport.js'
 import { getRbbClient } from './rbbClient.js'
 
 export const TABLE_CARDS_KEY = 'bp.tableCards'
+/**
+ * Stock cards of rusty-bidding-bot (`cards/bbsa/` there) that PBS `bbsa/` does
+ * not have, so the PBS listing cannot offer them. Rusty plays them by name (it
+ * needs a WASM build that lists them in `info().stock_cards`); BBA is sent the
+ * card's `.bbsa` text, which is a valid BBA card.
+ */
+export const RUSTY_STOCK_CARDS = ['Standard-Modern-Precision']
+const RUSTY_STOCK_BBSA = 'https://raw.githubusercontent.com/bridge-craftwork/rusty-bidding-bot/main/cards/bbsa'
+
 export const SCENARIO_DEFAULT = ''
 
 const PBS_BBSA_LISTING = 'https://api.github.com/repos/bridge-craftwork/Practice-Bidding-Scenarios/contents/bbsa'
@@ -40,6 +51,7 @@ export function parseCardKey(key) {
   const k = String(key || '')
   if (k.startsWith('bba:') && k.length > 4) return { kind: 'bba', name: k.slice(4) }
   if (k.startsWith('mine:') && k.length > 5) return { kind: 'mine', id: k.slice(5) }
+  if (k.startsWith('stock:') && RUSTY_STOCK_CARDS.includes(k.slice(6))) return { kind: 'stock', name: k.slice(6) }
   return { kind: 'scenario' }
 }
 
@@ -59,6 +71,14 @@ export function saveTableCards(choice, storage = defaultStorage()) {
 /** True when both sides play the scenario's cards. */
 export function isScenarioDefault(choice) {
   return !validKey(choice?.ns) && !validKey(choice?.ew)
+}
+
+/** A Rusty stock card's `.bbsa` text, for BBA to play it. */
+export async function fetchRustyStockBbsa(name) {
+  if (!RUSTY_STOCK_CARDS.includes(name)) throw new Error(`not a Rusty stock card: ${name}`)
+  const resp = await fetch(`${RUSTY_STOCK_BBSA}/${name}.bbsa`)
+  if (!resp.ok) throw new Error(`card ${name}: HTTP ${resp.status}`)
+  return resp.text()
 }
 
 let bbaCardsPromise = null
@@ -89,8 +109,9 @@ export function listBbaCards(fetchFn = globalThis.fetch) {
  * (a name, or { json }) and what BBA is sent (a name, plus .bbsa text for a
  * card of the user's).
  */
-export async function resolveSide(key, base, loadCard) {
+export async function resolveSide(key, base, loadCard, fetchStockBbsa = fetchRustyStockBbsa) {
   const c = parseCardKey(key)
+  if (c.kind === 'stock') return { name: c.name, rusty: c.name, bba: { name: c.name, content: await fetchStockBbsa(c.name) }, source: { kind: 'stock', name: c.name } }
   if (c.kind === 'bba') return { name: c.name, rusty: c.name, bba: { name: c.name }, source: { kind: 'stock', name: c.name } }
   if (c.kind === 'mine') {
     const card = await loadCard(c.id)
