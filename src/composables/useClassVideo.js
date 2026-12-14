@@ -58,7 +58,7 @@ async function setBackground(bg) {
   if (!impl) saveBackground(video.background)
 }
 
-async function join({ role, session, token, userName, camera = true }) {
+async function join({ role, session, token, userName, camera = true, listenOnly = false }) {
   if (video.phase !== 'off') return
   if (!mounts.tiles) throw new Error('The video window isn’t ready.')
   video.phase = 'joining'
@@ -67,7 +67,7 @@ async function join({ role, session, token, userName, camera = true }) {
   video.micOn = false
   impl = createClassVideo(hooks())
   try {
-    await impl.join({ mount: mounts.tiles, shareMount: mounts.share, role, userName, session, token, camera })
+    await impl.join({ mount: mounts.tiles, shareMount: mounts.share, role, userName, session, token, camera, listenOnly })
     video.session = session
     video.phase = 'on'
   } catch (e) {
@@ -137,6 +137,11 @@ async function stepAway(on) {
   }
 }
 
+/** The recorder: hear the class while recording. */
+async function setListening(on) {
+  await impl?.setListening(on)
+}
+
 /** Teacher: mute everyone. */
 async function muteAll() {
   video.error = ''
@@ -154,5 +159,5 @@ function register(name, el) {
 }
 
 export function useClassVideo() {
-  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, muteAll, answerUnmute, register, setBackground, preload: preloadClassVideo }
+  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, muteAll, answerUnmute, setListening, register, setBackground, preload: preloadClassVideo }
 }

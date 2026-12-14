@@ -16,6 +16,7 @@
 //   poll.ans.<cid>   set { id, value } to 'teacher': one browser's answer
 //   poll.results     set { id, tally } to 'all': the class's answers, shown without names
 //   away             { on: true } | null to 'all': the teacher has stepped away (☕ in the class video)
+//   rec, rec.cmd, rec.on  the class recorder and the console's ⏺ (utils/recording.js)
 //
 // Design: documentation/design/board-script-and-display-relay.md.
 

@@ -111,6 +111,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
   let shownShare = null
   let previewEl = null // our own outgoing share
   let role = 'student'
+  let listener = false // the recorder: sees only the teacher, hears everyone, sends nothing
   let background = savedBackground() // null | 'blur' | data: URL
 
   // The devices picked on the video check page, if they are still plugged in.
@@ -144,6 +145,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
   // The teacher clicks a student's badge to mute them or ask them to unmute.
   function ensureTile(userId) {
     if (!container) return null
+    if (listener && !client.getUser(userId)?.isHost) return null
     let tile = tileFor(userId)
     if (tile) return tile
     tile = document.createElement('div')
@@ -245,7 +247,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     const users = client.getAllUser()
     const ids = new Set(users.map((u) => String(u.userId)))
     container?.querySelectorAll('.cv-tile').forEach((t) => { if (!ids.has(t.dataset.userId)) t.remove() })
-    for (const u of users) { ensureTile(u.userId); updateTile(u.userId) }
+    for (const u of users) { if (ensureTile(u.userId)) updateTile(u.userId) }
     // Columns for a fuller grid: 2 → 2×1, 4 → 2×2, 6 → 3×2, 9 → 3×3…
     container?.style.setProperty('--cv-cols', String(Math.max(1, Math.ceil(Math.sqrt(users.length)))))
     onParticipants?.(users.map((u) => ({ id: u.userId, name: u.displayName, host: u.isHost, video: u.bVideoOn, mic: micState(u) })))
@@ -327,7 +329,9 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     })
   }
 
-  async function joinSession({ mount, shareMount: sm, role: r, userName, session, token, camera = true }) {
+  async function joinSession({ mount, shareMount: sm, role: r, userName, session, token, camera = true, listenOnly = false }) {
+    listener = !!listenOnly
+    if (listener) camera = false
     ;({ default: ZoomVideo, VideoQuality } = await loadSdk())
     role = r
     mountEl = mount
@@ -362,7 +366,8 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     // Hear the class straight away, with the microphone muted (🎤 unmutes).
     // The browser may refuse audio this late after the click; 🎤 retries it.
     // Audio and camera start together: neither waits on the other.
-    const audio = stream.startAudio(audioOptions({ mute: true }))
+    // (The recorder starts its audio only while it records: setListening.)
+    const audio = (listener ? Promise.resolve() : stream.startAudio(audioOptions({ mute: true })))
       .catch(() => devices.mic || devices.speaker ? stream.startAudio({ mute: true }) : Promise.reject(new Error('no audio')))
       .catch((e) => console.warn('[class video] audio', e))
     let started = false
@@ -391,6 +396,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
      * @param opts.shareMount  element for the shared screen
      * @param opts.role        'teacher' (host token) | 'student'
      * @param opts.camera      start the camera (default true)
+     * @param opts.listenOnly  the recorder: only the teacher's picture, no camera or microphone (setListening for sound)
      */
     async join(opts) {
       try {
@@ -444,6 +450,18 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
         if (b.cam) { await stream.startVideo(videoOptions()); await attach(me()) }
         onCamera?.(b.cam)
         return b
+      } catch (e) {
+        throw new Error(describeZoomError(e))
+      } finally {
+        reportAudio()
+      }
+    },
+    /** The recorder: hear the class (speakers only, no microphone), or stop. */
+    async setListening(on) {
+      if (!stream) return
+      try {
+        if (on) await stream.startAudio({ speakerOnly: true })
+        else await stream.stopAudio()
       } catch (e) {
         throw new Error(describeZoomError(e))
       } finally {
