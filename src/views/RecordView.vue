@@ -132,7 +132,7 @@ async function joinClassVideo() {
   const v = stage.value.video
   if (!v || video.phase !== 'off') return
   try {
-    await joinVideo({ role: 'student', session: v.session, token: v.token, userName: 'Class recording', listenOnly: true })
+    await joinVideo({ role: 'student', session: v.session, token: v.token, userName: 'Sound recording', listenOnly: true })
     if (recording.value) await listen(true)
   } catch (e) {
     console.warn('[recorder] class video', e)

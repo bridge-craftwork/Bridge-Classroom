@@ -1,8 +1,8 @@
 <template>
   <!-- The teacher is recording the class (utils/recording.js): students are told,
        the way Zoom tells them. -->
-  <div v-if="on" class="rn" role="status" title="Your teacher is recording the class. The recording shows made-up names for students, and no students’ cameras.">
-    <span class="rn-dot"></span> Recording
+  <div v-if="on" class="rn" role="status" title="Your teacher is recording the class: the sound, your teacher’s camera and screen, with made-up names for students. Your camera isn’t recorded.">
+    <span class="rn-dot"></span> Sound Recording
   </div>
 </template>
 
