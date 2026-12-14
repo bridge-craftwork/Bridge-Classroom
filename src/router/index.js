@@ -64,6 +64,13 @@ const routes = [
     component: TeacherConsoleView
   },
   {
+    // The class recorder: opened from the console's ⏺ in its own window; shows
+    // what a student sees and records it (utils/recording.js).
+    path: '/tables/record/:sessionId',
+    name: 'tables-record',
+    component: () => import('../views/RecordView.vue')
+  },
+  {
     // The browser presenter: show a PDF or picture to the class session and
     // draw on it (pairing code from the console; ?code= prefills it).
     path: '/tables/present',

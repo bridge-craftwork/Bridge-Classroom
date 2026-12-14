@@ -69,6 +69,8 @@
 
       <!-- The class video: cameras in a floating window, the shared window over the desk -->
       <ClassVideo role="teacher" :anchor="screenAnchor" :show-screen="showScreen" />
+      <!-- the recording light: red until the recorder runs -->
+      <RecordIndicator v-if="lobby && sessionId" :session-id="sessionId" />
 
       <!-- The class video's settings: the teacher's Zoom credentials, start and end -->
       <div v-if="showVideo" class="tc-modal-backdrop" @click.self="showVideo = false">
@@ -239,6 +241,7 @@ import { useDisplay } from '../composables/useDisplay.js'
 import StageView from '../components/stage/StageView.vue'
 import StagePresenter from '../components/stage/StagePresenter.vue'
 import ClassVideo from '../components/video/ClassVideo.vue'
+import RecordIndicator from '../components/table/RecordIndicator.vue'
 import { useClassVideo } from '../composables/useClassVideo.js'
 import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } from '../utils/zoomTokens.js'
 import UnifiedTable from './BiddingPracticeView.vue'
