@@ -12,6 +12,9 @@
 //   chat             append { text }   to 'all' (the teacher) or 'table:ID' (that table)
 //   help.<table>.<S> set { } to 'teacher': that seat asked for help; cleared when done
 //   help.ack         set <ms>          to 'table:ID': the teacher has seen the table's Help!
+//   poll             set { id, kind, question, … } to 'all': the teacher's poll (utils/poll.js)
+//   poll.ans.<cid>   set { id, value } to 'teacher': one browser's answer
+//   poll.results     set { id, tally } to 'all': the class's answers, shown without names
 //
 // Design: documentation/design/board-script-and-display-relay.md.
 

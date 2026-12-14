@@ -248,6 +248,8 @@ import { consoleScene, scriptChange, tableName } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
 import { chatMessage } from '../utils/display.js'
+import { tallyPoll } from '@bridge-craftwork/bridge-components/core'
+import { ANSWER_PREFIX, POLL_KEY, POLL_KINDS, RESULTS_KEY, classNames, makePoll, planBoard, pollAnswers, resultsFor } from '../utils/poll.js'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { useTeacherConsole } from '../composables/useTeacherConsole.js'
@@ -402,6 +404,42 @@ const chatTargets = computed(() => [
 function sendChat(text) {
   relay.append(chatTarget.value, 'chat', { text })
 }
+// ── Polls (utils/poll.js): the question to everyone, the answers to the console
+const poll = computed(() => {
+  const p = relay.forAll(POLL_KEY)
+  return p && p.id != null && p.kind ? p : null
+})
+const pollShown = computed(() => !!poll.value && relay.forAll(RESULTS_KEY)?.id === poll.value.id)
+const pollAnswerList = computed(() => pollAnswers(relay.setWith('teacher', ANSWER_PREFIX), poll.value))
+const pollTally = computed(() => (poll.value ? tallyPoll(poll.value, pollAnswerList.value, { expected: classNames(lobby.value, currentUser.value?.firstName || '') }) : null))
+function startPoll(kind, text) {
+  if (!POLL_KINDS.includes(kind)) return
+  let board = null
+  if (kind === 'plan') {
+    board = planBoard(lobby.value)
+    if (!board) return say('A declarer’s plan needs a contract on the tables: finish the auction first, or use the file’s auction (Source tab).')
+  }
+  relay.set('all', RESULTS_KEY, null)
+  relay.set('all', POLL_KEY, makePoll(kind, text, board))
+}
+function togglePollResults() {
+  if (!poll.value) return
+  relay.set('all', RESULTS_KEY, pollShown.value ? null : resultsFor(poll.value, pollAnswerList.value))
+}
+function closePoll() {
+  relay.set('all', POLL_KEY, null)
+  relay.set('all', RESULTS_KEY, null)
+}
+// While the class can see the answers, new ones join them (at most every 1.5s: the relay limits how fast we send)
+let resultsTimer = null
+watch(pollAnswerList, () => {
+  if (!pollShown.value || resultsTimer) return
+  resultsTimer = setTimeout(() => {
+    resultsTimer = null
+    if (pollShown.value) relay.set('all', RESULTS_KEY, resultsFor(poll.value, pollAnswerList.value))
+  }, 1500)
+})
+
 // A switch on the relay for every table: on → true, off → cleared.
 function toggleForAll(key) {
   relay.set('all', key, relay.forAll(key) ? null : true)
@@ -495,6 +533,7 @@ const scene = computed(() => consoleScene(lobby.value, {
     undoOff: !!relay.forAll('undo.off'),
   },
   help: helps.value,
+  poll: poll.value ? { poll: poll.value, tally: pollTally.value, shown: pollShown.value } : null,
   chat: chatLines.value,
   chatOpen: chatOpen.value,
 }))
@@ -505,10 +544,13 @@ const menuTable = computed(() => (menu.value && (lobby.value?.tables || []).find
 // What the design shows that the table service can't do yet.
 const notice = ref('')
 let noticeTimer = null
-function notYet(what) {
-  notice.value = `${what}: not built yet.`
+function say(text) {
+  notice.value = text
   clearTimeout(noticeTimer)
-  noticeTimer = setTimeout(() => { notice.value = '' }, 3500)
+  noticeTimer = setTimeout(() => { notice.value = '' }, 5000)
+}
+function notYet(what) {
+  say(`${what}: not built yet.`)
 }
 
 function onDeskEvent(ev) {
@@ -516,6 +558,10 @@ function onDeskEvent(ev) {
   switch (ev.type) {
     case 'action':
       return onAction(ev.id, t)
+    // the Poll tab: a question (or none) and the kind of answer
+    case 'send':
+      if (String(ev.id).startsWith('poll-')) return startPoll(ev.id.slice(5), ev.text)
+      return
     case 'deskmode':
       return setMode(['present', 'screen'].includes(ev.value) ? ev.value : 'tables')
     case 'desklayout':
@@ -559,6 +605,8 @@ function onAction(id, t) {
     return helpDone(tableId, seat)
   }
   if (id === 'chat') { chatOpen.value = !chatOpen.value; return }
+  if (id === 'poll-show') return togglePollResults()
+  if (id === 'poll-close') return closePoll()
   if (!connected.value && !['present', 'peek', 'copy-link', 'end'].includes(id)) return notYet('Not connected')
   switch (id) {
     case 'prev': return deck.value.loaded && deck.value.board > 1 && console_.prevBoard()
