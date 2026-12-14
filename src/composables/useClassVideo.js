@@ -26,6 +26,7 @@ const video = reactive({
   audio: { joined: false, muted: true },
   background: savedBackground(), // null | 'blur' | data: URL
   away: false, // the teacher has stepped away (camera, mic and speakers off)
+  askUnmute: false, // student: the teacher asked them to unmute
 })
 
 // Student: where the shared window is drawn (set by StageOverlay while the
@@ -45,7 +46,8 @@ function hooks() {
     onParticipants: (p) => { video.participants = p },
     onCamera: (on) => { video.camOn = on },
     onShare: (s) => { video.share = s },
-    onAudio: (a) => { video.audio = a; video.micOn = a.joined && !a.muted },
+    onAudio: (a) => { video.audio = a; video.micOn = a.joined && !a.muted; if (video.micOn) video.askUnmute = false },
+    onAskUnmute: () => { video.askUnmute = true },
   }
 }
 
@@ -84,6 +86,7 @@ async function leave() {
   video.session = null
   video.status = ''
   video.away = false
+  video.askUnmute = false
   beforeAway = null
   await was?.leave()
 }
@@ -134,10 +137,22 @@ async function stepAway(on) {
   }
 }
 
+/** Teacher: mute everyone. */
+async function muteAll() {
+  video.error = ''
+  try { await impl?.muteAll() } catch (e) { video.error = e?.message || String(e) }
+}
+
+/** Student: answer the teacher's request to unmute. */
+async function answerUnmute(yes) {
+  video.askUnmute = false
+  if (yes && !video.micOn) await toggle('mic')
+}
+
 function register(name, el) {
   mounts[name] = el
 }
 
 export function useClassVideo() {
-  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, register, setBackground, preload: preloadClassVideo }
+  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, muteAll, answerUnmute, register, setBackground, preload: preloadClassVideo }
 }
