@@ -321,6 +321,34 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
         reportAudio()
       }
     },
+    /**
+     * Step away (on) or come back (off). Away turns the camera off and leaves
+     * the audio altogether, so neither the microphone nor the speakers are in
+     * use (another app, such as a Zoom meeting, can have them). Coming back
+     * restores the camera and microphone as they were. Returns what was on.
+     */
+    async setAway(on, was = null) {
+      if (!stream) return null
+      try {
+        if (on) {
+          const u = client.getCurrentUserInfo() || {}
+          const before = { cam: !!stream.isCapturingVideo?.(), audio: u.audio === 'computer', mic: u.audio === 'computer' && !u.muted }
+          if (before.cam) { await stream.stopVideo().catch(() => {}); await detach(me()) }
+          if (before.audio) await stream.stopAudio().catch(() => {})
+          onCamera?.(false)
+          return before
+        }
+        const b = was || { cam: true, audio: true, mic: false }
+        if (b.audio) await stream.startAudio(audioOptions({ mute: !b.mic })).catch(() => stream.startAudio({ mute: !b.mic }))
+        if (b.cam) { await stream.startVideo(videoOptions()); await attach(me()) }
+        onCamera?.(b.cam)
+        return b
+      } catch (e) {
+        throw new Error(describeZoomError(e))
+      } finally {
+        reportAudio()
+      }
+    },
     /** null (none), 'blur', or an image's data: URL. Remembered for next time. */
     async setBackground(bg) {
       const had = background

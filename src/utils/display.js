@@ -15,8 +15,11 @@
 //   poll             set { id, kind, question, … } to 'all': the teacher's poll (utils/poll.js)
 //   poll.ans.<cid>   set { id, value } to 'teacher': one browser's answer
 //   poll.results     set { id, tally } to 'all': the class's answers, shown without names
+//   away             { on: true } | null to 'all': the teacher has stepped away (☕ in the class video)
 //
 // Design: documentation/design/board-script-and-display-relay.md.
+
+export const AWAY_KEY = 'away'
 
 /** An empty relay state: `set` entries by `${to}|${key}`, `logs` likewise. */
 export function emptyDisplay() {

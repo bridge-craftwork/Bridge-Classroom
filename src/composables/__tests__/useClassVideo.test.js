@@ -10,6 +10,7 @@ vi.mock('../../utils/zoomTokens.js', () => ({ classTokens: (...a) => tokens(...a
 const joins = []
 let shareHook = null
 const backgrounds = []
+const aways = []
 vi.mock('../../utils/classVideo.js', () => ({
   preloadClassVideo: async () => {},
   savedBackground: () => null,
@@ -25,6 +26,7 @@ vi.mock('../../utils/classVideo.js', () => ({
       startShare: async () => hooks.onShare({ viewing: false, by: '', sending: true }),
       stopShare: async () => hooks.onShare({ viewing: false, by: '', sending: false }),
       setCamera: async () => {},
+      setAway: async (on, was) => { aways.push([on, was]); hooks.onCamera(!on); hooks.onAudio({ joined: !on, muted: true }); return on ? { cam: true, audio: true, mic: true } : was },
     }
   },
 }))
@@ -76,5 +78,22 @@ describe('useClassVideo', () => {
     expect(v.video.background).toBe('blur')
     await v.leave()
     expect(v.video.phase).toBe('off')
+  })
+
+  it('the teacher steps away and comes back with what was on', async () => {
+    const v = useClassVideo()
+    await v.join({ role: 'teacher', session: 's', token: 'HOST', userName: 'Rick' })
+    await v.stepAway(true)
+    expect(v.video.away).toBe(true)
+    expect(v.video.camOn).toBe(false)
+    await v.stepAway(true) // already away: nothing
+    expect(aways).toHaveLength(1)
+    await v.stepAway(false)
+    expect(v.video.away).toBe(false)
+    expect(aways[1]).toEqual([false, { cam: true, audio: true, mic: true }])
+    // leaving clears it
+    await v.stepAway(true)
+    await v.leave()
+    expect(v.video.away).toBe(false)
   })
 })
