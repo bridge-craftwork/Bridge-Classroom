@@ -95,11 +95,12 @@ export function describeZoomError(e) {
 
 /**
  * @param hooks.onStatus(text)
- * @param hooks.onParticipants([{id, name, host, video}])
+ * @param hooks.onParticipants([{id, name, host, video, mic}])  mic: 'on' | 'muted' | 'none'
+ * @param hooks.onAskUnmute()      the teacher asked this student to unmute
  * @param hooks.onCamera(on)       the camera turned out not to start
  * @param hooks.onShare({viewing, by, sending})
  */
-export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio } = {}) {
+export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio, onAskUnmute } = {}) {
   let ZoomVideo, VideoQuality
   let client = null
   let stream = null
@@ -136,34 +137,130 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
   }
 
   const me = () => client?.getCurrentUserInfo()?.userId
-  const tileFor = (userId) => container?.querySelector(`[data-user-id="${userId}"]`)
+  const tileFor = (userId) => container?.querySelector(`.cv-tile[data-user-id="${userId}"]`)
 
-  async function attach(userId) {
-    if (!container || tileFor(userId)) return
-    const user = client.getUser(userId)
-    const self = userId === me()
-    const tile = document.createElement('div')
-    tile.className = 'cv-tile' + (self ? ' self' : '') + (user?.isHost ? ' host' : '')
+  // Everyone in the video has a tile, camera on or off: the picture (or their
+  // initials), with their name and a microphone badge on the picture's edge.
+  // The teacher clicks a student's badge to mute them or ask them to unmute.
+  function ensureTile(userId) {
+    if (!container) return null
+    let tile = tileFor(userId)
+    if (tile) return tile
+    tile = document.createElement('div')
+    tile.className = 'cv-tile'
     tile.dataset.userId = String(userId)
-    // Students see the teacher first and biggest; the teacher sees self first.
-    tile.style.order = role === 'student' ? (user?.isHost ? 0 : self ? 2 : 1) : self ? 0 : 1
-    const label = document.createElement('span')
-    label.className = 'cv-name'
-    label.textContent = (user?.displayName || 'Guest') + (self ? ' (you)' : '')
+    const frame = document.createElement('div')
+    frame.className = 'cv-frame'
+    const avatar = document.createElement('div')
+    avatar.className = 'cv-avatar'
+    const label = document.createElement('div')
+    label.className = 'cv-label'
+    const mic = document.createElement(role === 'teacher' && userId !== me() ? 'button' : 'span')
+    mic.className = 'cv-mic'
+    if (mic.tagName === 'BUTTON') {
+      mic.type = 'button'
+      mic.addEventListener('click', (e) => { e.stopPropagation(); micClick(userId) })
+    }
+    const name = document.createElement('span')
+    name.className = 'cv-name'
+    label.append(mic, name)
+    frame.append(avatar, label)
+    tile.append(frame)
     container.appendChild(tile)
-    const player = await stream.attachVideo(userId, VideoQuality.Video_360P)
-    if (isPlayer(player)) tile.append(player, label)
-    else tile.remove()
+    updateTile(userId)
+    return tile
   }
 
+  const MIC_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>'
+  const MUTED_SVG = MIC_SVG.replace('</svg>', '<path d="M4 4l16 16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>')
+
+  /** A user's microphone: 'on', 'muted', or 'none' (not in the audio). */
+  function micState(u) {
+    if (!u || u.audio !== 'computer') return 'none'
+    return u.muted ? 'muted' : 'on'
+  }
+
+  function updateTile(userId) {
+    const tile = tileFor(userId)
+    if (!tile) return
+    const u = client.getUser(userId)
+    const self = userId === me()
+    tile.classList.toggle('self', self)
+    tile.classList.toggle('host', !!u?.isHost)
+    // Students see the teacher first and biggest, then themselves; the teacher sees self first.
+    tile.style.order = role === 'student' ? (u?.isHost ? 0 : self ? 1 : 2) : self ? 0 : 1
+    const display = u?.displayName || 'Guest'
+    tile.querySelector('.cv-name').textContent = display + (self ? ' (you)' : '')
+    tile.querySelector('.cv-avatar').textContent = display.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')
+    const state = micState(u)
+    const mic = tile.querySelector('.cv-mic')
+    mic.dataset.state = state
+    mic.innerHTML = state === 'on' ? MIC_SVG : MUTED_SVG
+    const words = state === 'on' ? 'Microphone on' : state === 'muted' ? 'Muted' : 'Not connected to the audio'
+    mic.title = mic.tagName === 'BUTTON'
+      ? state === 'on' ? `${display}: microphone on. Click to mute them.` : state === 'muted' ? `${display} is muted. Click to ask them to unmute.` : `${display} isn’t connected to the audio.`
+      : words
+    if (mic.tagName === 'BUTTON') mic.disabled = state === 'none'
+  }
+
+  async function micClick(userId) {
+    const u = client?.getUser(userId)
+    if (!u || !stream) return
+    const who = u.displayName || 'them'
+    try {
+      if (micState(u) === 'on') { await stream.muteAudio(userId); say(`Muted ${who}.`) }
+      else if (micState(u) === 'muted') { await stream.unmuteAudio(userId); say(`Asked ${who} to unmute.`) }
+    } catch (e) {
+      say(describeZoomError(e))
+    }
+  }
+
+  let sayTimer = null
+  function say(text) {
+    onStatus?.(text)
+    clearTimeout(sayTimer)
+    sayTimer = setTimeout(() => onStatus?.(''), 3000)
+  }
+
+  async function attach(userId) {
+    const tile = ensureTile(userId)
+    if (!tile || tile.querySelector('video-player')) return
+    const player = await stream.attachVideo(userId, VideoQuality.Video_360P)
+    if (!isPlayer(player)) return
+    if (!container?.contains(tile) || tile.querySelector("video-player")) { player.remove(); return }
+    tile.querySelector('.cv-frame').prepend(player)
+    tile.classList.add('video')
+  }
+
+  /** The camera went off: the tile stays, with the initials. */
   async function detach(userId) {
     const out = await stream?.detachVideo(userId).catch(() => null)
     ;(Array.isArray(out) ? out : [out]).forEach((el) => isPlayer(el) && el.remove())
-    tileFor(userId)?.remove()
+    const tile = tileFor(userId)
+    tile?.querySelectorAll('video-player').forEach((el) => el.remove())
+    tile?.classList.remove('video')
   }
 
   function syncParticipants() {
-    onParticipants?.(client.getAllUser().map((u) => ({ id: u.userId, name: u.displayName, host: u.isHost, video: u.bVideoOn })))
+    const users = client.getAllUser()
+    const ids = new Set(users.map((u) => String(u.userId)))
+    container?.querySelectorAll('.cv-tile').forEach((t) => { if (!ids.has(t.dataset.userId)) t.remove() })
+    for (const u of users) { ensureTile(u.userId); updateTile(u.userId) }
+    // Columns for a fuller grid: 2 → 2×1, 4 → 2×2, 6 → 3×2, 9 → 3×3…
+    container?.style.setProperty('--cv-cols', String(Math.max(1, Math.ceil(Math.sqrt(users.length)))))
+    onParticipants?.(users.map((u) => ({ id: u.userId, name: u.displayName, host: u.isHost, video: u.bVideoOn, mic: micState(u) })))
+  }
+
+  // Who is talking: a green ring for a moment.
+  const speaking = new Map()
+  function markSpeakers(list) {
+    for (const { userId } of list || []) {
+      const tile = tileFor(userId)
+      if (!tile) continue
+      tile.classList.add('speaking')
+      clearTimeout(speaking.get(userId))
+      speaking.set(userId, setTimeout(() => tile.classList.remove('speaking'), 1200))
+    }
   }
 
   function reportShare() {
@@ -207,11 +304,14 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     })
     client.on('user-added', syncParticipants)
     client.on('user-updated', () => { syncParticipants(); reportAudio() })
-    client.on('current-audio-change', reportAudio)
+    client.on('current-audio-change', () => { syncParticipants(); reportAudio() })
     client.on('user-removed', (users) => {
       users.forEach((u) => tileFor(u.userId)?.remove())
       syncParticipants()
     })
+    client.on('active-speaker', markSpeakers)
+    // The teacher asks this student to unmute: they decide.
+    client.on('host-ask-unmute-audio', () => onAskUnmute?.())
     client.on('active-share-change', async ({ state, userId }) => {
       if (userId === me()) return
       if (state === 'Active') await showShare(userId)
@@ -252,6 +352,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     }
     // Only the teacher shares.
     if (r === 'teacher') await stream.lockShare(true).catch(() => {})
+    syncParticipants()
     for (const u of client.getAllUser()) {
       if (u.bVideoOn && u.userId !== me()) await attach(u.userId)
     }
@@ -349,6 +450,11 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
         reportAudio()
       }
     },
+    /** Teacher: mute everyone (each can unmute themselves). */
+    async muteAll() {
+      if (!stream) return
+      try { await stream.muteAllAudio(); say('Muted everyone.') } catch (e) { throw new Error(describeZoomError(e)) }
+    },
     /** null (none), 'blur', or an image's data: URL. Remembered for next time. */
     async setBackground(bg) {
       const had = background
@@ -391,6 +497,9 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     async leave() {
       try { await client?.leave(role === 'teacher') } catch { /* gone */ }
       try { ZoomVideo?.destroyClient() } catch { /* gone */ }
+      clearTimeout(sayTimer)
+      speaking.forEach((t) => clearTimeout(t))
+      speaking.clear()
       if (mountEl) mountEl.innerHTML = ''
       if (shareMount) shareMount.innerHTML = ''
       previewEl = null
