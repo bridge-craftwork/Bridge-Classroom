@@ -2,8 +2,16 @@
 // `display_state` frames (bridge-table-service src/display.rs). The service
 // stores and forwards these without reading them; what each key means is ours:
 //
-//   cards.show   'all' | null      students see all four hands
-//   script.must  { auction, play } students must bid / play the file's calls and cards
+//   cards.show       'all' | null      students see all four hands
+//   script.must      { auction, play } students must bid / play the file's calls and cards
+//   auction.hide     true | null       the auction is hidden during the play
+//   trick.hideLast   true | null       a finished trick leaves the table at once
+//   claim.off        true | null       students can't claim
+//   undo.off         true | null       students can't undo
+//   class            { teacher }       set by the console: this is a class (Help! goes somewhere)
+//   chat             append { text }   to 'all' (the teacher) or 'table:ID' (that table)
+//   help.<table>.<S> set { } to 'teacher': that seat asked for help; cleared when done
+//   help.ack         set <ms>          to 'table:ID': the teacher has seen the table's Help!
 //
 // Design: documentation/design/board-script-and-display-relay.md.
 
@@ -46,4 +54,50 @@ export function displayValue(st, key, { tableId = null, seats = [] } = {}) {
   const t = tableId && st.set[`table:${tableId}|${key}`]
   if (t) return t.value
   return st.set[`all|${key}`]?.value
+}
+
+/**
+ * The messages logged under `key` that reach one seat at one table (everyone's,
+ * the table's and the seat's), oldest first.
+ */
+export function displayLog(st, key, { tableId = null, seats = [] } = {}) {
+  const where = ['all', ...(tableId ? [`table:${tableId}`] : []), ...seats.map((s) => `seat:${tableId}:${s}`)]
+  return where.flatMap((to) => st.logs[`${to}|${key}`] || []).sort((a, b) => (a.at || 0) - (b.at || 0))
+}
+
+/** Every message logged under `key`, wherever it was sent (the console sees them all), oldest first. */
+export function displayLogAll(st, key) {
+  return Object.entries(st.logs)
+    .filter(([k]) => k.endsWith(`|${key}`))
+    .flatMap(([, log]) => log)
+    .sort((a, b) => (a.at || 0) - (b.at || 0))
+}
+
+/** The `set` frames addressed `to` whose key starts with `prefix`. */
+export function displaySetWith(st, to, prefix) {
+  return Object.values(st.set).filter((f) => f.to === to && String(f.key).startsWith(prefix))
+}
+
+/**
+ * A `chat` frame as a ChatBox message. `me` is { name, seats } (a student) or
+ * null (the console, whose own messages come from the teacher); `tableName`
+ * names a table for the console's "· Table 3".
+ */
+export function chatMessage(f, { me = null, tableName = null } = {}) {
+  const from = f.from || {}
+  const teacher = from.role === 'teacher'
+  const mine = me ? !teacher && from.name === me.name && (me.seats || []).includes(from.seat) : teacher
+  const to = String(f.to || '')
+  const where = tableName
+    ? (to === 'all' ? 'to everyone' : to.startsWith('table:') ? (teacher ? `to ${tableName(to.slice(6))}` : tableName(to.slice(6))) : '')
+    : ''
+  return {
+    id: `${f.at}|${from.name}|${to}`,
+    who: mine ? 'You' : teacher ? `${from.name || 'Teacher'} (teacher)` : from.name || 'Player',
+    where,
+    text: String(f.value?.text ?? f.value ?? ''),
+    mine,
+    teacher,
+    at: f.at || 0,
+  }
 }

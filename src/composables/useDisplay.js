@@ -6,7 +6,7 @@
 
 import { ref } from 'vue'
 import { useTableSocket } from './useTableSocket.js'
-import { applyDisplayFrame, displayValue, emptyDisplay } from '../utils/display.js'
+import { applyDisplayFrame, displayLog, displayLogAll, displaySetWith, displayValue, emptyDisplay } from '../utils/display.js'
 
 const socket = useTableSocket()
 const display = ref(emptyDisplay())
@@ -33,12 +33,24 @@ function set(to, key, value) {
     : socket.send({ t: 'display', to, key, op: 'set', value })
 }
 
+/** Add a message to the log under `key` for `to` (chat). */
+function append(to, key, value) {
+  return socket.send({ t: 'display', to, key, op: 'append', value })
+}
+
 export function useDisplay() {
   attach()
   return {
     display,
     set,
+    append,
     value: (key, where) => displayValue(display.value, key, where),
+    /** The messages under `key` that reach `where` ({tableId, seats}), oldest first. */
+    log: (key, where) => displayLog(display.value, key, where),
+    /** Every message under `key`, wherever sent (the console). */
+    logAll: (key) => displayLogAll(display.value, key),
+    /** The set frames addressed `to` with keys starting `prefix`. */
+    setWith: (to, prefix) => displaySetWith(display.value, to, prefix),
     /** What's set for everyone (the console's own controls). */
     forAll: (key) => display.value.set[`all|${key}`]?.value,
   }

@@ -21,6 +21,15 @@
 
     <TableDiagnostics v-if="srv.showDiagnostics" />
 
+    <ChatBox
+      v-if="chatOpen && !srv.sessionClosed"
+      title="Table chat"
+      :empty="classInfo ? 'Write to your table. Your teacher sees it too.' : 'Write to your table.'"
+      :messages="chatMessages"
+      @send="sendChat"
+      @close="chatOpen = false"
+    />
+
     <div v-if="settingsOpen" class="st-overlay" @click.self="settingsOpen = false">
       <div class="st-modal" role="dialog" aria-label="Table settings">
         <div class="st-modal-head">
@@ -50,7 +59,9 @@ import { useRemoteTable } from '../../composables/useRemoteTable.js'
 import { servedScene, servedHumanSeats } from '../../utils/servedScene.js'
 import { useDisplay } from '../../composables/useDisplay.js'
 import { expectedCall, expectedCard, normCall, normCard, sayCall, sayCard } from '../../utils/boardScript.js'
+import { chatMessage } from '../../utils/display.js'
 import BotVersions from '../BotVersions.vue'
+import ChatBox from './ChatBox.vue'
 import TableDiagnostics from './TableDiagnostics.vue'
 
 const props = defineProps({
@@ -66,6 +77,45 @@ const relay = useDisplay()
 const here = computed(() => ({ tableId: srv.tableId, seats: srv.yourSeats || [] }))
 const showAll = computed(() => relay.value('cards.show', here.value) === 'all')
 const must = computed(() => relay.value('script.must', here.value) || {})
+const claimOff = computed(() => !!relay.value('claim.off', here.value))
+const undoOff = computed(() => !!relay.value('undo.off', here.value))
+// Set by the teacher's console: this is a class, so Help! reaches someone.
+const classInfo = computed(() => relay.value('class', here.value) || null)
+
+// ── table chat (the relay's `chat` log: the teacher's to everyone, and this table's)
+const chatOpen = ref(false)
+const chatSeen = ref(0)
+const me = computed(() => ({ name: srv.yourName, seats: srv.yourSeats || [] }))
+const chatMessages = computed(() => relay.log('chat', here.value).map((f) => chatMessage(f, { me: me.value })))
+const chatUnread = computed(() => chatOpen.value ? 0 : chatMessages.value.filter((m) => !m.mine && m.at > chatSeen.value).length)
+watch([chatOpen, () => chatMessages.value.length], () => {
+  if (chatOpen.value) chatSeen.value = chatMessages.value.at(-1)?.at || chatSeen.value
+})
+function sendChat(text) {
+  if (srv.tableId) relay.append(`table:${srv.tableId}`, 'chat', { text })
+}
+
+// ── Help!: a request to the teacher, until they've seen it (`help.ack`) or it's taken back
+const helpAsked = ref(0) // when, in ms; 0 = not asked
+const helpKey = computed(() => `help.${srv.tableId}.${srv.yourSeat}`)
+const helpAck = computed(() => relay.value('help.ack', here.value) || 0)
+watch(helpAck, (at) => {
+  if (helpAsked.value && at >= helpAsked.value) {
+    helpAsked.value = 0
+    ui.info = { text: `${classInfo.value?.teacher || 'Your teacher'} has seen your Help!` }
+  }
+})
+watch(() => srv.tableId, () => { helpAsked.value = 0 })
+function toggleHelp() {
+  if (!srv.tableId || !srv.yourSeat) return
+  if (helpAsked.value) {
+    relay.set('teacher', helpKey.value, null)
+    helpAsked.value = 0
+  } else {
+    helpAsked.value = Date.now()
+    relay.set('teacher', helpKey.value, { asked: helpAsked.value })
+  }
+}
 
 // ── what the scene is drawn from ─────────────────────────────────────────
 const ui = reactive({ claimChosen: null, info: null })
@@ -107,9 +157,16 @@ const table = computed(() => ({
   undoBy: srv.undoBy,
   pausedLabel: srv.pausedLabel,
   remainingTricks: srv.remainingTricks,
-  canClaim: srv.canClaim && srv.connectionStatus === 'connected' && srv.remainingTricks > 0,
+  // the teacher can turn Claim and Undo off (the relay)
+  canClaim: !claimOff.value && srv.canClaim && srv.connectionStatus === 'connected' && srv.remainingTricks > 0,
   claim: srv.claimFlow,
-  canUndo: canUndo.value,
+  canUndo: canUndo.value && !undoOff.value,
+  hideAuction: !!relay.value('auction.hide', here.value),
+  hideLastTrick: !!relay.value('trick.hideLast', here.value),
+  canHelp: !!classInfo.value && !!srv.yourSeat,
+  helpAsked: !!helpAsked.value,
+  canChat: !!srv.tableId,
+  chatUnread: chatUnread.value,
   canDeal: srv.canDeal,
   tableTitle: srv.tableTitle,
   setLabel: srv.setLabel,
@@ -137,8 +194,10 @@ function onEvent(ev) {
 }
 function onAction(id) {
   if (id === 'leave') emit('exit')
-  else if (id === 'undo' && canUndo.value) srv.onUndo()
-  else if (id === 'claim') srv.claimFlow.openForm()
+  else if (id === 'undo' && table.value.canUndo) srv.onUndo()
+  else if (id === 'claim' && table.value.canClaim) srv.claimFlow.openForm()
+  else if (id === 'help') toggleHelp()
+  else if (id === 'chat') chatOpen.value = !chatOpen.value
   else if (id === 'claim-send') {
     if (!srv.claimFlow.checking) srv.claimFlow.confirm(ui.claimChosen ?? srv.remainingTricks)
   } else if (id === 'claim-cancel') srv.claimFlow.cancel()
