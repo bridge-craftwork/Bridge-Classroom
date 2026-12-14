@@ -6,6 +6,8 @@
 // Drawing, tile geometry and the status grid all come from the package, so the
 // console looks exactly like the gallery's c1-console scenes.
 
+import { tallyBlock } from '@bridge-craftwork/bridge-components/core'
+
 const SEATS = ['N', 'E', 'S', 'W']
 const DEAL_RE = /^[NESW]:\S+\s+\S+\s+\S+\s+\S+$/
 
@@ -56,6 +58,36 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
   return out
 }
 
+/**
+ * The Poll tab: a line for the question (blank for the usual one) with a button
+ * per kind of answer, then the answers so far and the buttons for them.
+ */
+export function pollTab(open) {
+  const poll = open?.poll || null
+  const tab = {
+    id: 'poll', label: 'Poll', count: poll && open.tally ? open.tally.answered : 0, title: 'Ask the class',
+    ask: {
+      stack: true, placeholder: 'Your question (or leave it blank)', reset: String(poll?.id ?? ''),
+      buttons: [
+        { id: 'poll-bid', label: 'Bidding box' },
+        { id: 'poll-card', label: 'A card' },
+        { id: 'poll-text', label: 'Typed answer' },
+        { id: 'poll-plan', label: 'Declarer’s plan' },
+      ],
+    },
+  }
+  if (!poll || !open.tally) {
+    tab.lines = ['Type a question, or leave it blank for the usual one, then choose how the students answer. A declarer’s plan uses the board on the tables once it has a contract.']
+    return tab
+  }
+  tab.tally = tallyBlock(poll, open.tally)
+  tab.buttons = [
+    { id: 'poll-show', label: open.shown ? 'Hide the answers from the class' : 'Show the class', style: open.shown ? undefined : 'primary' },
+    { id: 'poll-close', label: 'Close the poll' },
+  ]
+  return tab
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
@@ -75,6 +107,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat, boardMode, fileLead, must, showAll,
  *                          hideAuction, hideLastTrick, claimOff, undoOff }
  * @param opts.help       [{ tableId, seat, name }] — students who asked for help, oldest first
+ * @param opts.poll       { poll, tally, shown } — the poll that's open (utils/poll.js), or null
  * @param opts.chat       ['Table 2 · Ana: …', …] — the latest chat, oldest first
  * @param opts.teacher    the teacher's first name, for the bar's title ("Rick’s class")
  */
@@ -149,6 +182,7 @@ export function consoleScene(lobby, opts = {}) {
         { id: 'chat', label: opts.chatOpen ? '💬 Close the chat' : '💬 Chat…' },
       ],
     },
+    pollTab(opts.poll),
     {
       id: 'source', label: 'Source', title: deck.loaded ? deck.label || 'Deal set' : 'No deal loaded',
       lines: deck.loaded

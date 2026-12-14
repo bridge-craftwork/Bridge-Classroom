@@ -7,6 +7,8 @@
       <StageOverlay>
         <ServedTable :initials="currentUser ? userInitials : ''" @exit="onExit" @account="showSettings = true" />
       </StageOverlay>
+      <!-- the teacher's poll, over the page or the table -->
+      <PollCard />
     </template>
 
     <!-- ── Everything else is a centered card ─────────────────────── -->
@@ -183,6 +185,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ServedTable from '../components/table/ServedTable.vue'
 import StageOverlay from '../components/stage/StageOverlay.vue'
+import PollCard from '../components/table/PollCard.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { useRememberedTables } from '../composables/useRememberedTables.js'
 import { useUserStore } from '../composables/useUserStore.js'
