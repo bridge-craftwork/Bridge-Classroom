@@ -1,4 +1,4 @@
-# Board script and the display relay (plan, 2026-12-13)
+# Board script and the display relay (2026-12-13; built: table-service #30 relay, #31 board script)
 
 Two pieces of work came out of comparing our class console with Shark Bridge's:
 
@@ -50,7 +50,10 @@ Two settings for the whole set, chosen in the console's Source tab:
 | The students must play the file's cards | **client**, via the relay |
 | No play: stop at the contract | service (bid-only, exists) |
 
-A board with no auction in the file is bid normally. A board with `[Contract]` and
+A play-only board with no auction in the file is bid by BBA, as before.
+Robots follow the file's auction while the table does, in every mode, as they
+already follow its `[Play]` line; so "must bid the file's auction" holds the
+students to it while the robots bid it. A board with `[Contract]` and
 `[Declarer]` but no `[Auction]` gets a made-up auction (passes, then the contract
 bid by declarer, with X or XX if the contract says so), flagged so the GUI shows
 "4♠ by South" rather than a fake auction.

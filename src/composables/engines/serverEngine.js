@@ -83,7 +83,7 @@ export function useServerEngine() {
   const {
     connectionStatus,
     sessionId, tableId, yourSeat, yourSeats, myToken, roster,
-    role, seeAll, isHost, botMode, boardMode,
+    role, seeAll, isHost, botMode, boardMode, script,
     seq, boardNumber, dealer, vulnerable, phase,
     auction, auctionNotes, contract, declarer, dummySeat,
     nextToAct, hands, handCounts,
@@ -575,7 +575,7 @@ export function useServerEngine() {
     SEAT_ORDER,
     // state (from useRemoteTable)
     connectionStatus, sessionId, tableId, yourSeat, yourSeats, myToken, roster,
-    activeSeat, role, seeAll, isHost, botMode, boardMode,
+    activeSeat, role, seeAll, isHost, botMode, boardMode, script,
     seq, boardNumber, dealer, vulnerable, phase,
     auction, contract, declarer, dummySeat,
     nextToAct, hands, handCounts, fullDeal,
