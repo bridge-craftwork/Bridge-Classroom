@@ -54,6 +54,9 @@ const isHost = ref(false)
 const botMode = ref('')
 // Board mode from the snapshot: 'bid-and-play' | 'bid-only' | 'play-only'.
 const boardMode = ref('bid-and-play')
+// What the source file says this board's auction and play are (the board
+// script): { auction: { calls, synthetic } | null, play: { N: [cards], … } | null }.
+const script = ref(null)
 
 const seq = ref(0)
 const board = ref(null) // { number, dealer, vulnerable }
@@ -348,6 +351,7 @@ function applySnapshot(state) {
   seq.value = state.seq
   board.value = state.board
   phase.value = state.phase
+  script.value = state.script || null
   auction.value = [...(state.auction || [])]
   auctionNotes.value = alignNotes(state.auction_notes, auction.value.length)
   contract.value = state.contract
@@ -769,6 +773,7 @@ function sendPauseBots(on) {
 // table) invalidates. Identity/session refs survive.
 function resetBoardState() {
   seq.value = 0
+  script.value = null
   board.value = null
   phase.value = null
   auction.value = []
@@ -921,6 +926,7 @@ export function useRemoteTable() {
     isHost,
     botMode,
     boardMode,
+    script,
     // table state
     seq,
     board,

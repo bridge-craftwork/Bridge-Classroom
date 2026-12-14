@@ -71,7 +71,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.ipad       true while a presenter other than this console is connected
  * @param opts.video      'off' | 'joining' | 'on' — this console's class video (Screen needs it)
  * @param opts.alias      name → display name (recording-safe aliases), or null
- * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat }
+ * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat, boardMode, fileLead, must, showAll }
  * @param opts.teacher    the teacher's first name, for the bar's title ("Rick’s class")
  */
 export function consoleScene(lobby, opts = {}) {
@@ -141,11 +141,20 @@ export function consoleScene(lobby, opts = {}) {
         ? [`Board ${deck.board} of ${deck.total}`, `${plural(tables.filter((t) => t.stage === 'review').length, 'table')} finished`]
         : ['Load a deal source to deal onto every table.'],
       buttons: [{ id: 'change-source', label: deck.loaded ? 'Change…' : 'Load…', style: deck.loaded ? undefined : 'primary' }],
+      // The board script: how each board's auction and play run, from the file.
+      groups: scriptGroups(settings),
     },
     {
       id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
       act: 'seatpolicy',
       options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
+      groups: [{
+        head: 'Students see', act: 'cards-show',
+        options: [
+          { label: 'Their own hand (and dummy)', value: 'own', on: !settings.showAll },
+          { label: 'All four hands', value: 'all', on: !!settings.showAll },
+        ],
+      }],
       buttons: [
         { id: 'add-table', label: '+ Add a table' },
         { id: 'spawn', label: '🧪 Spawn test students' },
@@ -169,6 +178,53 @@ export function consoleScene(lobby, opts = {}) {
     tables,
     panel: { tabs },
   }
+}
+
+/**
+ * The Source tab's Auction and Play choices, from what the service and the
+ * relay hold: the board mode (play-only = the file's auction; bid-only = no
+ * play), the file's lead, and `script.must`.
+ */
+export function scriptChoice(settings = {}) {
+  const must = settings.must || {}
+  const auction = settings.boardMode === 'play-only' ? 'file' : must.auction ? 'must' : 'bid'
+  const play = settings.boardMode === 'bid-only' ? 'none' : must.play ? 'must' : settings.fileLead ? 'lead' : 'free'
+  return { auction, play }
+}
+
+function scriptGroups(settings) {
+  const { auction, play } = scriptChoice(settings)
+  const opt = (label, value, on) => ({ label, value, on: on === value })
+  return [
+    { head: 'Auction', act: 'script-auction', note: 'BBA bids a board with no auction in the file.',
+      options: [
+        opt('The students bid it', 'bid', auction),
+        opt('Use the file’s auction: go straight to the play', 'file', auction),
+        opt('The students must bid the file’s auction', 'must', auction),
+      ] },
+    { head: 'Play', act: 'script-play', note: 'For third-hand lessons: the file’s opening lead is played for the leader, and the student plays third hand.',
+      options: [
+        opt('Play it out', 'free', play),
+        opt('Play the file’s opening lead, then play it out', 'lead', play),
+        opt('The students must play the file’s cards', 'must', play),
+        opt('No play: stop at the contract', 'none', play),
+      ] },
+  ]
+}
+
+/**
+ * What to send when the teacher picks an Auction or Play choice: the board
+ * mode and file lead for the service, and `script.must` for the relay.
+ */
+export function scriptChange(settings, act, value) {
+  const now = scriptChoice(settings)
+  const next = { ...now, [act === 'script-auction' ? 'auction' : 'play']: value }
+  // the file's auction skips the bidding, so there's a play; no play means bidding
+  if (act === 'script-auction' && value === 'file' && next.play === 'none') next.play = 'free'
+  if (act === 'script-play' && value === 'none' && next.auction === 'file') next.auction = 'bid'
+  const mode = next.auction === 'file' ? 'play-only' : next.play === 'none' ? 'bid-only' : 'bid-and-play'
+  const must = { auction: next.auction === 'must', play: next.play === 'must' }
+  return { mode, lead: next.play === 'lead', must: must.auction || must.play ? must : null }
 }
 
 export const SEAT_POLICIES = [

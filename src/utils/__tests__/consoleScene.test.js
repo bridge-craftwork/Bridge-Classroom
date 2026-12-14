@@ -92,3 +92,24 @@ describe('consoleScene', () => {
     expect(consoleScene(null).chrome.left[0]).toEqual({ t: 'brand', text: '♠ Class' })
   })
 })
+
+describe('the board script', () => {
+  it('reads the choices from the board mode, the file lead and the relay', async () => {
+    const { scriptChoice } = await import('../consoleScene.js')
+    expect(scriptChoice({})).toEqual({ auction: 'bid', play: 'free' })
+    expect(scriptChoice({ boardMode: 'play-only', fileLead: true })).toEqual({ auction: 'file', play: 'lead' })
+    expect(scriptChoice({ boardMode: 'bid-only' })).toEqual({ auction: 'bid', play: 'none' })
+    expect(scriptChoice({ must: { auction: true, play: true } })).toEqual({ auction: 'must', play: 'must' })
+  })
+  it('turns a choice into the board mode, the lead and the relay’s script.must', async () => {
+    const { scriptChange } = await import('../consoleScene.js')
+    // the third-hand lesson: the file's auction and lead
+    expect(scriptChange({}, 'script-auction', 'file')).toEqual({ mode: 'play-only', lead: false, must: null })
+    expect(scriptChange({ boardMode: 'play-only' }, 'script-play', 'lead')).toEqual({ mode: 'play-only', lead: true, must: null })
+    // must-match goes to the relay; the mode stays bid-and-play
+    expect(scriptChange({}, 'script-auction', 'must')).toEqual({ mode: 'bid-and-play', lead: false, must: { auction: true, play: false } })
+    // no play and the file's auction exclude each other
+    expect(scriptChange({ boardMode: 'play-only' }, 'script-play', 'none')).toEqual({ mode: 'bid-only', lead: false, must: null })
+    expect(scriptChange({ boardMode: 'bid-only' }, 'script-auction', 'file')).toEqual({ mode: 'play-only', lead: false, must: null })
+  })
+})

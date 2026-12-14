@@ -43,10 +43,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
+import { finalContract, isComplete, replay } from '@bridge-craftwork/bridge-components/core'
 import '@bridge-craftwork/bridge-components/css'
 import { useServerEngine } from '../../composables/engines/serverEngine.js'
 import { useRemoteTable } from '../../composables/useRemoteTable.js'
 import { servedScene, servedHumanSeats } from '../../utils/servedScene.js'
+import { useDisplay } from '../../composables/useDisplay.js'
+import { expectedCall, expectedCard, normCall, normCard, sayCall, sayCard } from '../../utils/boardScript.js'
 import BotVersions from '../BotVersions.vue'
 import TableDiagnostics from './TableDiagnostics.vue'
 
@@ -58,6 +61,11 @@ const emit = defineEmits(['exit', 'account'])
 
 const srv = reactive(useServerEngine())
 const { plays } = useRemoteTable()
+// The display relay: what the teacher set for this table or seat (src/utils/display.js).
+const relay = useDisplay()
+const here = computed(() => ({ tableId: srv.tableId, seats: srv.yourSeats || [] }))
+const showAll = computed(() => relay.value('cards.show', here.value) === 'all')
+const must = computed(() => relay.value('script.must', here.value) || {})
 
 // ── what the scene is drawn from ─────────────────────────────────────────
 const ui = reactive({ claimChosen: null, info: null })
@@ -76,7 +84,8 @@ const table = computed(() => ({
   plays: plays.value,
   hands: srv.hands,
   handCounts: srv.handCounts,
-  hiddenSeats: srv.displayHiddenSeats,
+  // the teacher can show students all four hands
+  hiddenSeats: showAll.value ? [] : srv.displayHiddenSeats,
   yourSeat: srv.yourSeat,
   yourSeats: srv.yourSeats,
   seats: srv.seats,
@@ -116,8 +125,12 @@ watch(() => srv.claimFlow.open, (open) => { if (open) ui.claimChosen = null })
 
 // ── clicks ───────────────────────────────────────────────────────────────
 function onEvent(ev) {
-  if (ev.type === 'call') srv.onBid(ev.call === 'P' ? 'Pass' : ev.call)
-  else if (ev.type === 'card') srv.onCardClick({ seat: ev.seat, suit: ev.card[0], rank: ev.card.slice(1) })
+  if (ev.type === 'call') {
+    const call = ev.call === 'P' ? 'Pass' : ev.call
+    if (followsTheFile('call', call)) srv.onBid(call)
+  } else if (ev.type === 'card') {
+    if (followsTheFile('card', ev.card, ev.seat)) srv.onCardClick({ seat: ev.seat, suit: ev.card[0], rank: ev.card.slice(1) })
+  }
   else if (ev.type === 'callinfo') showMeaning(Number(ev.value))
   else if (ev.type === 'claimtricks') ui.claimChosen = Number(ev.value)
   else if (ev.type === 'action') onAction(ev.id)
@@ -133,6 +146,33 @@ function onAction(id) {
   else if (id === 'next-deal') srv.onNextDeal()
   else if (id === 'account') emit('account')
 }
+// "The students must bid / play the file's…" (the teacher's board script, via
+// the relay): a call or card that isn't the file's is refused. The first miss
+// says try again; the second says what the lesson does here.
+const misses = {}
+watch(() => srv.boardNumber, () => { for (const k of Object.keys(misses)) delete misses[k] })
+function followsTheFile(kind, what, seat) {
+  if (kind === 'call') {
+    if (!must.value.auction) return true
+    const want = expectedCall(srv.script, srv.auction)
+    if (!want || normCall(want) === normCall(what)) return true
+    return refuse(`call:${srv.auction.length}`, 'That isn’t the lesson’s call. Try again.', `The lesson’s call here is ${sayCall(want)}.`)
+  }
+  if (!must.value.play) return true
+  const dealer = srv.dealer || 'N'
+  const auction = srv.auction || []
+  const contract = isComplete(auction) ? finalContract(auction, dealer) : null
+  const bySeat = contract ? replay(contract, plays.value).bySeat : {}
+  const want = expectedCard(srv.script, seat, bySeat)
+  if (!want || normCard(want) === normCard(what)) return true
+  return refuse(`card:${plays.value.length}`, 'That isn’t the lesson’s card. Try again.', `The lesson plays ${sayCard(want)} here.`)
+}
+function refuse(at, first, then) {
+  misses[at] = (misses[at] || 0) + 1
+  ui.info = { text: misses[at] > 1 ? then : first }
+  return false
+}
+
 // Tapping a call shows what it means (touch screens have no hover).
 const SEAT_NAME = { N: 'North', E: 'East', S: 'South', W: 'West' }
 function showMeaning(i) {

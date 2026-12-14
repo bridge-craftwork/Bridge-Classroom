@@ -44,6 +44,8 @@ const settings = computed(() => {
     botMode: l?.bot_mode || 'rules',
     botsPaused: !!l?.bots_paused,
     waitToSeat: !!l?.wait_to_seat,
+    boardMode: l?.board_mode || 'bid-and-play',
+    fileLead: !!l?.file_lead,
   }
 })
 // The table the console is currently kibitzing (table_id or null).
@@ -134,10 +136,13 @@ function setSeatPolicy(policy) {
 function setBotMode(mode) {
   return socket.send({ t: 'set_bot_mode', mode })
 }
-// Flip the board mode LIVE (bid-and-play | bid-only) without re-loading the set —
-// the service applies it mid-hand and resyncs, so board numbers are untouched.
-function setBoardMode(mode) {
-  return socket.send({ t: 'set_board_mode', mode })
+// Flip the board mode LIVE (bid-and-play | bid-only | play-only) without
+// re-loading the set — the service applies it mid-hand and resyncs, so board
+// numbers are untouched. `lead` (optional): play the file's opening lead.
+function setBoardMode(mode, lead) {
+  const msg = { t: 'set_board_mode', mode }
+  if (typeof lead === 'boolean') msg.lead = lead
+  return socket.send(msg)
 }
 function pauseBots(on) {
   return socket.send({ t: 'pause_bots', on: !!on })

@@ -20,7 +20,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@bridge-craftwork/bridge-components": "github:bridge-craftwork/bridge-gallery#88edc2f2a4c94e135cdcaf2b659005cc22e02a8a",
+    "@bridge-craftwork/bridge-components": "github:bridge-craftwork/bridge-gallery#9390eadadf89e65c707211c3b2be23a29b03d954",
     "@bridge-craftwork/convention-card": "github:bridge-craftwork/convention-card#v0.60.1",
     "@zoom/videosdk": "2.6.10",
     "modern-screenshot": "^4.7.0",

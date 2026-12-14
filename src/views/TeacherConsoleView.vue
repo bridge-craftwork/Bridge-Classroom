@@ -222,6 +222,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStage } from '../composables/useStage.js'
+import { useDisplay } from '../composables/useDisplay.js'
 import StageView from '../components/stage/StageView.vue'
 import StagePresenter from '../components/stage/StagePresenter.vue'
 import ClassVideo from '../components/video/ClassVideo.vue'
@@ -230,7 +231,7 @@ import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } 
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
-import { consoleScene, tableName } from '../utils/consoleScene.js'
+import { consoleScene, scriptChange, tableName } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
@@ -356,6 +357,8 @@ function doClaimRuling(tableId, { seat, tricks, playsSeen }) {
   claimTableId.value = null
 }
 const { lobby, deck, settings, kibitzTableId } = console_
+// The display relay: settings for the students' screens (show cards, must match the file).
+const relay = useDisplay()
 const currentUser = userStore.currentUser
 
 const connected = computed(() => connectionStatus.value === 'connected')
@@ -431,7 +434,7 @@ const scene = computed(() => consoleScene(lobby.value, {
   ipad: ipad.value,
   copied: copied.value,
   teacher: currentUser.value?.firstName || '',
-  settings: { ...settings.value, waitToSeat: waitToSeat.value },
+  settings: { ...settings.value, waitToSeat: waitToSeat.value, must: relay.forAll('script.must') || null, showAll: relay.forAll('cards.show') === 'all' },
 }))
 const byName = (name) => (lobby.value?.tables || []).find((t) => tableName(t.table_id) === name) || null
 const claimTable = computed(() => (lobby.value?.tables || []).find((t) => t.table_id === claimTableId.value && t.phase === 'play') || null)
@@ -460,6 +463,17 @@ function onDeskEvent(ev) {
       return console_.setSeatPolicy(ev.value)
     case 'botmode':
       return console_.setBotMode(ev.value)
+    // The board script (Source tab): the service runs the file's auction and
+    // lead; "must" goes to the students through the display relay.
+    case 'script-auction':
+    case 'script-play': {
+      const ch = scriptChange({ ...settings.value, must: relay.forAll('script.must') }, ev.type, ev.value)
+      console_.setBoardMode(ch.mode, ch.lead)
+      relay.set('all', 'script.must', ch.must)
+      return
+    }
+    case 'cards-show':
+      return relay.set('all', 'cards.show', ev.value === 'all' ? 'all' : null)
     case 'claim':
       if (t) claimTableId.value = t.table_id
       return
