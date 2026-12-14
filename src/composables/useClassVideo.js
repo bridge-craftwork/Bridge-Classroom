@@ -25,6 +25,7 @@ const video = reactive({
   share: { viewing: false, by: '', sending: false },
   audio: { joined: false, muted: true },
   background: savedBackground(), // null | 'blur' | data: URL
+  away: false, // the teacher has stepped away (camera, mic and speakers off)
 })
 
 // Student: where the shared window is drawn (set by StageOverlay while the
@@ -82,6 +83,8 @@ async function leave() {
   video.phase = 'off'
   video.session = null
   video.status = ''
+  video.away = false
+  beforeAway = null
   await was?.leave()
 }
 
@@ -116,10 +119,25 @@ async function toggle(kind) {
   }
 }
 
+// What was on before stepping away, restored on coming back.
+let beforeAway = null
+
+/** Teacher: step away (camera, microphone and speakers off) or come back. */
+async function stepAway(on) {
+  video.error = ''
+  if (!impl || !!on === video.away) return
+  try {
+    if (on) { beforeAway = await impl.setAway(true); video.away = true }
+    else { const b = beforeAway; beforeAway = null; video.away = false; await impl.setAway(false, b) }
+  } catch (e) {
+    video.error = e?.message || String(e)
+  }
+}
+
 function register(name, el) {
   mounts[name] = el
 }
 
 export function useClassVideo() {
-  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, register, setBackground, preload: preloadClassVideo }
+  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, register, setBackground, preload: preloadClassVideo }
 }

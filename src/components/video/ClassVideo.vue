@@ -60,7 +60,11 @@
         </div>
       </div>
       <!-- the controls, labelled the way Zoom labels them -->
-      <div v-if="video.phase === 'on'" class="cv-controls">
+      <div v-if="video.phase === 'on' && video.away" class="cv-away">
+        <p>You’ve stepped away: your camera, microphone and speakers are off, and the class sees “Your teacher will be right back”.</p>
+        <button class="cv-big" title="Turn your camera and microphone back on" @click="stepAway(false)">I’m back</button>
+      </div>
+      <div v-else-if="video.phase === 'on'" class="cv-controls">
         <button :class="{ off: !video.micOn }" :title="video.micOn ? 'Mute your microphone' : video.audio.joined ? 'Unmute your microphone' : 'Join the audio with your microphone'" @click="toggle('mic')">
           <span>🎤</span>{{ video.micOn ? 'Mute' : 'Unmute' }}
         </button>
@@ -73,6 +77,9 @@
         <button v-if="role === 'teacher'" :class="{ on: video.share.sending }" :title="video.share.sending ? 'Stop sharing' : 'Share a window with the class'" @click="toggle('share')">
           <span>🖥</span>{{ video.share.sending ? 'Stop share' : 'Share' }}
         </button>
+        <button v-if="role === 'teacher'" title="Turn off your camera, microphone and speakers for a moment (to check another Zoom meeting, say); the class sees “Your teacher will be right back”" @click="stepAway(true)">
+          <span>☕</span>Step away
+        </button>
       </div>
     </FloatingWindow>
   </div>
@@ -82,6 +89,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FloatingWindow from './FloatingWindow.vue'
 import { useClassVideo } from '../../composables/useClassVideo.js'
+import { useDisplay } from '../../composables/useDisplay.js'
+import { AWAY_KEY } from '../../utils/display.js'
 
 const props = defineProps({
   role: { type: String, default: 'student' }, // 'teacher' | 'student'
@@ -96,7 +105,18 @@ const props = defineProps({
   name: { type: String, default: '' },
 })
 
-const { video, join: joinVideo, leave, toggle, register, setBackground, preload } = useClassVideo()
+const { video, join: joinVideo, leave, toggle, stepAway, register, setBackground, preload } = useClassVideo()
+
+// Teacher: tell the class while they've stepped away (display relay key
+// `away`, see utils/display.js). The console is the source of truth, so a
+// notice left behind (a reload, the video ended) is cleared.
+const relay = props.role === 'teacher' ? useDisplay() : null
+if (relay) {
+  watch(() => [video.away && video.phase === 'on', relay.forAll(AWAY_KEY)], ([away, shown]) => {
+    if (away && !shown) relay.set('all', AWAY_KEY, { on: true })
+    else if (!away && shown) relay.set('all', AWAY_KEY, null)
+  }, { immediate: true })
+}
 
 // The camera background: none, blur, or a picture of your own (downscaled and
 // remembered on this device).
@@ -187,6 +207,8 @@ onBeforeUnmount(() => {
 
 .cv-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .cv-mount { position: absolute; inset: 0; }
+.cv-away { position: relative; z-index: 7; flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff4e0; color: #5a3a00; font-size: 14px; }
+.cv-away p { margin: 0; flex: 1; }
 .cv-controls { position: relative; z-index: 7; flex: 0 0 auto; display: flex; justify-content: center; gap: 2px; padding: 4px; background: #1f2937; }
 .cv-controls button {
   font: 600 11px/1.2 system-ui, sans-serif; color: #e5e7eb; background: none; border: 0; border-radius: 6px;
