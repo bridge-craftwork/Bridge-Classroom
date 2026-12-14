@@ -113,3 +113,25 @@ describe('the board script', () => {
     expect(scriptChange({ boardMode: 'bid-only' }, 'script-auction', 'file')).toEqual({ mode: 'play-only', lead: false, must: null })
   })
 })
+
+describe('the relay switches, Help! and chat', () => {
+  it('Help! marks the table and lists a Done button; chat shows in Messages', () => {
+    const s = consoleScene(lobby, { help: [{ tableId: 'sess-t2', seat: 'S', name: 'Ana' }], chat: ['Ana · Table 2: hi'] })
+    expect(s.tables.find((t) => t.id === 'sess-t2').help).toBe('S')
+    expect(s.tables.find((t) => t.id === 'sess-t1').help).toBeUndefined()
+    const msgs = s.panel.tabs.find((t) => t.id === 'messages')
+    expect(msgs.count).toBe(1)
+    expect(msgs.lines).toEqual(['Ana · Table 2: hi'])
+    expect(msgs.buttons[0]).toMatchObject({ id: 'help-done:sess-t2:S', label: '✋ Table 2, Ana: done' })
+    const plan = buildPlan(s, { layout: 'wide' })
+    expect(plan.items.some((i) => i.type === 'tilehead' && i.help)).toBe(true)
+  })
+  it('the Tables tab shows what students may see and do', () => {
+    const tab = (settings) => consoleScene(lobby, { settings }).panel.tabs.find((t) => t.id === 'tables')
+    const on = (t, act) => t.groups.find((g) => g.act === act).options.filter((o) => o.on).map((o) => o.value)
+    expect(on(tab({}), 'play-see')).toEqual(['auction', 'trick'])
+    expect(on(tab({}), 'students-may')).toEqual(['claim', 'undo'])
+    expect(on(tab({ hideAuction: true, undoOff: true }), 'play-see')).toEqual(['trick'])
+    expect(on(tab({ hideAuction: true, undoOff: true }), 'students-may')).toEqual(['claim'])
+  })
+})

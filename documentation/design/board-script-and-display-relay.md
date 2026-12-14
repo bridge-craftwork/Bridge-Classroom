@@ -1,4 +1,4 @@
-# Board script and the display relay (2026-12-13; built: table-service #30 relay, #31 board script)
+# Board script and the display relay (2026-12-13; built: table-service #30 relay, #31 board script; client keys below)
 
 Two pieces of work came out of comparing our class console with Shark Bridge's:
 
@@ -109,6 +109,14 @@ One new frame, from the console (or the host of a friends' table):
 | `script.must` | `{ auction: bool, play: bool }` | Require specific bids / play |
 | `chat` | append `{ from, text }` | Classroom Chat |
 | `help` | append, to teacher | Messages from students |
+
+**Built (client only, no service release):** `cards.show` (`all` only), `script.must`,
+`auction.hide`, `trick.hideLast`, `claim.off`, `undo.off`, `chat`, and Help! — which
+became `help.<table>.<seat>` set to `teacher` (one key per student, so the console
+can mark each one done by clearing it) plus `help.ack` to the table, since a
+student can't see frames addressed to the teacher. The console also sets `class`
+(`{ teacher }`) for everyone, so the Help! button shows only at a class table.
+Not built: `dummy.hide`, `cards.show` at the contract.
 
 **What GUI-only means here:** Claim off and Undo off only hide the buttons; the
 service would still accept a claim or an undo from a modified client. That's the

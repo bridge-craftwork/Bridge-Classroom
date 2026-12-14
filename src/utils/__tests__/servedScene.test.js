@@ -105,3 +105,23 @@ describe('servedScene', () => {
     expect(servedResult({ passedOut: true })).toBe('')
   })
 })
+
+describe('the teacher’s relay settings at a served table', () => {
+  const play = { ...base, phase: 'play', auction: ['1C', '1S', '3C', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'], plays: ['SK', 'S3', 'S7', 'S5'], nextToAct: 'W', hiddenSeats: ['E', 'W'] }
+  const ids = (s) => s.chrome.right.map((x) => x.id).filter(Boolean)
+  it('Help! only in a class, Chat with its unread count', () => {
+    expect(ids(servedScene({ ...base, canChat: true }))).not.toContain('help')
+    const s = servedScene({ ...base, canChat: true, canHelp: true, chatUnread: 2 })
+    expect(s.chrome.right.find((x) => x.id === 'help').text).toBe('✋ Help!')
+    expect(s.chrome.right.find((x) => x.id === 'chat').text).toBe('💬 Chat (2)')
+    expect(servedScene({ ...base, canHelp: true, helpAsked: true }).chrome.right.find((x) => x.id === 'help').text).toBe('✋ Help asked')
+  })
+  it('the auction and the last trick can be hidden during the play', () => {
+    const shown = buildPlan(servedScene(play), { layout: 'wide' })
+    expect(shown.items.filter((i) => i.type === 'trick').length).toBe(4)
+    expect(shown.panel.blocks.some((b) => b.type === 'auction')).toBe(true)
+    const hidden = buildPlan(servedScene({ ...play, hideAuction: true, hideLastTrick: true }), { layout: 'wide' })
+    expect(hidden.items.filter((i) => i.type === 'trick').length).toBe(0)
+    expect(hidden.panel.blocks.some((b) => b.type === 'auction')).toBe(false)
+  })
+})

@@ -33,7 +33,7 @@ export function resultText(result) {
 }
 
 /** One lobby table as a console tile; null while it has no deal to draw. */
-export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null } = {}) {
+export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null, help = null } = {}) {
   if (!t || !DEAL_RE.test(String(t.deal || '').trim())) return null
   const out = {
     name: tableName(t.table_id),
@@ -48,6 +48,7 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
     watched: t.table_id === watchedId,
     waitingSec,
   }
+  if (help) out.help = help // the seat that asked for help
   if (t.phase === 'complete') {
     out.stage = 'review'
     out.result = resultText(t.result)
@@ -71,7 +72,10 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.ipad       true while a presenter other than this console is connected
  * @param opts.video      'off' | 'joining' | 'on' — this console's class video (Screen needs it)
  * @param opts.alias      name → display name (recording-safe aliases), or null
- * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat, boardMode, fileLead, must, showAll }
+ * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat, boardMode, fileLead, must, showAll,
+ *                          hideAuction, hideLastTrick, claimOff, undoOff }
+ * @param opts.help       [{ tableId, seat, name }] — students who asked for help, oldest first
+ * @param opts.chat       ['Table 2 · Ana: …', …] — the latest chat, oldest first
  * @param opts.teacher    the teacher's first name, for the bar's title ("Rick’s class")
  */
 export function consoleScene(lobby, opts = {}) {
@@ -85,8 +89,9 @@ export function consoleScene(lobby, opts = {}) {
   const videoOn = opts.video === 'on'
   const label = { present: 'Present', screen: 'Screen', tables: 'Tables' }
   const where = { present: 'the stage', screen: 'the screen', tables: 'the tables' }
+  const helps = opts.help || []
   const tables = (lobby?.tables || [])
-    .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias }))
+    .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias, help: helps.find((h) => h.tableId === t.table_id)?.seat }))
     .filter(Boolean)
   const kibitzers = lobby?.kibitzers || []
   const waiting = kibitzers.filter((k) => !k.parked)
@@ -136,6 +141,15 @@ export function consoleScene(lobby, opts = {}) {
       ],
     },
     {
+      // Help! requests (oldest first) and the tables' chat
+      id: 'messages', label: 'Messages', count: helps.length, title: 'Messages',
+      lines: (opts.chat || []).length ? opts.chat.slice(-8) : ['No chat yet.'],
+      buttons: [
+        ...helps.map((h) => ({ id: `help-done:${h.tableId}:${h.seat}`, label: `✋ ${tableName(h.tableId)}, ${name(h.name || h.seat)}: done`, style: 'primary' })),
+        { id: 'chat', label: opts.chatOpen ? '💬 Close the chat' : '💬 Chat…' },
+      ],
+    },
+    {
       id: 'source', label: 'Source', title: deck.loaded ? deck.label || 'Deal set' : 'No deal loaded',
       lines: deck.loaded
         ? [`Board ${deck.board} of ${deck.total}`, `${plural(tables.filter((t) => t.stage === 'review').length, 'table')} finished`]
@@ -148,13 +162,30 @@ export function consoleScene(lobby, opts = {}) {
       id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
       act: 'seatpolicy',
       options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
-      groups: [{
-        head: 'Students see', act: 'cards-show',
-        options: [
-          { label: 'Their own hand (and dummy)', value: 'own', on: !settings.showAll },
-          { label: 'All four hands', value: 'all', on: !!settings.showAll },
-        ],
-      }],
+      groups: [
+        {
+          head: 'Students see', act: 'cards-show',
+          options: [
+            { label: 'Their own hand (and dummy)', value: 'own', on: !settings.showAll },
+            { label: 'All four hands', value: 'all', on: !!settings.showAll },
+          ],
+        },
+        // each is a switch: click to hide or show again
+        {
+          head: 'During the play, students see', act: 'play-see', note: 'Hiding the auction makes them remember it.',
+          options: [
+            { label: 'The auction', value: 'auction', on: !settings.hideAuction },
+            { label: 'The last trick', value: 'trick', on: !settings.hideLastTrick },
+          ],
+        },
+        {
+          head: 'Students may', act: 'students-may',
+          options: [
+            { label: 'Claim', value: 'claim', on: !settings.claimOff },
+            { label: 'Undo', value: 'undo', on: !settings.undoOff },
+          ],
+        },
+      ],
       buttons: [
         { id: 'add-table', label: '+ Add a table' },
         { id: 'spawn', label: '🧪 Spawn test students' },

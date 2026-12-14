@@ -119,6 +119,19 @@
         </div>
       </div>
 
+      <!-- The tables' chat: the teacher writes to everyone or to one table -->
+      <ChatBox
+        v-if="chatOpen"
+        v-model:target="chatTarget"
+        placement="console"
+        title="Class chat"
+        empty="Nothing yet. Students write to their own table; you see every table."
+        :messages="chatMessages"
+        :targets="chatTargets"
+        @send="sendChat"
+        @close="chatOpen = false"
+      />
+
       <!-- Something the design has that isn't built yet -->
       <div v-if="notice" class="tc-notice" @click="notice = ''">{{ notice }}</div>
 
@@ -233,6 +246,8 @@ import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
 import { consoleScene, scriptChange, tableName } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
+import ChatBox from '../components/table/ChatBox.vue'
+import { chatMessage } from '../utils/display.js'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { useTeacherConsole } from '../composables/useTeacherConsole.js'
@@ -361,6 +376,37 @@ const { lobby, deck, settings, kibitzTableId } = console_
 const relay = useDisplay()
 const currentUser = userStore.currentUser
 
+// Help! requests: `help.<table>.<seat>` set to 'teacher' by a student, oldest first.
+const helps = computed(() => relay.setWith('teacher', 'help.')
+  .map((f) => {
+    const rest = String(f.key).slice(5)
+    const dot = rest.lastIndexOf('.')
+    return { tableId: rest.slice(0, dot), seat: rest.slice(dot + 1), name: f.from?.name || '', at: f.at || 0 }
+  })
+  .sort((a, b) => a.at - b.at))
+function helpDone(tableId, seat) {
+  relay.set('teacher', `help.${tableId}.${seat}`, null)
+  // tells the student their Help! was seen
+  relay.set(`table:${tableId}`, 'help.ack', Date.now())
+}
+
+// The class chat: every table's, and the teacher's to everyone or one table.
+const chatOpen = ref(false)
+const chatTarget = ref('all')
+const chatMessages = computed(() => relay.logAll('chat').map((f) => chatMessage(f, { tableName })))
+const chatLines = computed(() => chatMessages.value.map((m) => `${m.who}${m.where ? (m.mine ? ` → ${m.where.replace(/^to /, '')}` : ` · ${m.where}`) : ''}: ${m.text}`))
+const chatTargets = computed(() => [
+  { value: 'all', label: 'Everyone' },
+  ...(lobby.value?.tables || []).map((t) => ({ value: `table:${t.table_id}`, label: tableName(t.table_id) })),
+])
+function sendChat(text) {
+  relay.append(chatTarget.value, 'chat', { text })
+}
+// A switch on the relay for every table: on → true, off → cleared.
+function toggleForAll(key) {
+  relay.set('all', key, relay.forAll(key) ? null : true)
+}
+
 const connected = computed(() => connectionStatus.value === 'connected')
 
 // ── The desk: the C1 console design, drawn by bridge-components ──────────────
@@ -421,6 +467,10 @@ watch([showStage, ipad, () => connected.value], async ([present, fromIpad, live]
 watch([deskSize, layout, showStage, showScreen, presenterWanted, ipad, () => !!lobby.value], () => nextTick(measureDesk), { flush: 'post' })
 // A reconnected console: make sure the class still has the video's join details.
 watch(connected, (c) => { if (c) republish() })
+// Tell the students this is a class (so their Help! button shows), with the teacher's name.
+watch(connected, (c) => {
+  if (c) relay.set('all', 'class', { teacher: currentUser.value?.firstName || 'Your teacher' })
+}, { immediate: true })
 
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
@@ -434,7 +484,19 @@ const scene = computed(() => consoleScene(lobby.value, {
   ipad: ipad.value,
   copied: copied.value,
   teacher: currentUser.value?.firstName || '',
-  settings: { ...settings.value, waitToSeat: waitToSeat.value, must: relay.forAll('script.must') || null, showAll: relay.forAll('cards.show') === 'all' },
+  settings: {
+    ...settings.value,
+    waitToSeat: waitToSeat.value,
+    must: relay.forAll('script.must') || null,
+    showAll: relay.forAll('cards.show') === 'all',
+    hideAuction: !!relay.forAll('auction.hide'),
+    hideLastTrick: !!relay.forAll('trick.hideLast'),
+    claimOff: !!relay.forAll('claim.off'),
+    undoOff: !!relay.forAll('undo.off'),
+  },
+  help: helps.value,
+  chat: chatLines.value,
+  chatOpen: chatOpen.value,
 }))
 const byName = (name) => (lobby.value?.tables || []).find((t) => tableName(t.table_id) === name) || null
 const claimTable = computed(() => (lobby.value?.tables || []).find((t) => t.table_id === claimTableId.value && t.phase === 'play') || null)
@@ -474,6 +536,10 @@ function onDeskEvent(ev) {
     }
     case 'cards-show':
       return relay.set('all', 'cards.show', ev.value === 'all' ? 'all' : null)
+    case 'play-see':
+      return toggleForAll(ev.value === 'auction' ? 'auction.hide' : 'trick.hideLast')
+    case 'students-may':
+      return toggleForAll(ev.value === 'claim' ? 'claim.off' : 'undo.off')
     case 'claim':
       if (t) claimTableId.value = t.table_id
       return
@@ -488,6 +554,11 @@ function onDeskEvent(ev) {
 }
 
 function onAction(id, t) {
+  if (String(id).startsWith('help-done:')) {
+    const [, tableId, seat] = id.split(':')
+    return helpDone(tableId, seat)
+  }
+  if (id === 'chat') { chatOpen.value = !chatOpen.value; return }
   if (!connected.value && !['present', 'peek', 'copy-link', 'end'].includes(id)) return notYet('Not connected')
   switch (id) {
     case 'prev': return deck.value.loaded && deck.value.board > 1 && console_.prevBoard()

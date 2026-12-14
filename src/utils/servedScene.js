@@ -155,6 +155,10 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     notes,
     diverged,
     thinking: t.botThinking ? next : null,
+    // the teacher's display settings (the relay): the auction hidden during the
+    // play, a finished trick taken off the table at once
+    hideAuction: !!t.hideAuction,
+    lastTrick: !t.hideLastTrick,
     chrome: chrome(t, role, stage),
     panel,
   }
@@ -173,7 +177,15 @@ function chrome(t, role, stage) {
   ]
   if (t.botMode && Object.values(t.seats || {}).some((o) => !o || o.kind === 'bot')) left.push({ t: 'badge', text: `bots: ${t.botMode}`, tone: 'info' })
   const connected = t.connection === 'connected'
-  const right = [{ t: 'badge', text: connected ? 'CONNECTED' : (t.connectionLabel || 'Connecting…').toUpperCase(), tone: connected ? 'ok' : 'warn' }]
+  const right = []
+  // a class table: ask the teacher for help (the console sets `class` on the relay)
+  if (t.canHelp) {
+    right.push(t.helpAsked
+      ? { t: 'button', text: '✋ Help asked', id: 'help', title: 'Your teacher has been asked. Click to take it back.' }
+      : { t: 'button', text: '✋ Help!', id: 'help', style: 'help', title: 'Ask your teacher for help' })
+  }
+  if (t.canChat) right.push({ t: 'button', text: t.chatUnread ? `💬 Chat (${t.chatUnread})` : '💬 Chat', id: 'chat', style: t.chatUnread ? 'primary' : undefined, title: 'Write to your table' })
+  right.push({ t: 'badge', text: connected ? 'CONNECTED' : (t.connectionLabel || 'Connecting…').toUpperCase(), tone: connected ? 'ok' : 'warn' })
   if (stage === 'play' && t.canClaim && !t.claim?.open && (t.yourSeats || []).length) {
     right.push({ t: 'button', text: 'Claim', id: 'claim', title: 'Claim the rest of the tricks' })
   }
