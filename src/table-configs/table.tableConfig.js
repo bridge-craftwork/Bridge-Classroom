@@ -12,7 +12,7 @@
 /** @type {import('../utils/gridArranger.js').TableConfig} */
 export default {
   arrangement: 'grid',
-  orientation: 'south', // your seat renders at the bottom, opponents fixed compass
+  orientation: 'hero', // your seat renders at the bottom; the table turns so partner is opposite (2026-12-09, Rick)
 
   regions: {
     nw: 'status',       // board · dealer · vul
