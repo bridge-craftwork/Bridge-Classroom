@@ -15,7 +15,7 @@
 // Mode (bid/play) lives in the containing app, not here.
 
 import { ref, computed, onMounted, watch } from 'vue'
-import { fetchScenarioManifest, fetchCuratedMenu } from '@/utils/pbsScenarios.js'
+import { fetchScenarioManifest, fetchCuratedMenu, fetchBakerMenu } from '@/utils/pbsScenarios.js'
 import { useDealSourceMemory, refKey } from '@/composables/useDealSourceMemory.js'
 import { useClubGames } from '@/composables/useClubGames.js'
 import { clubGameBoards } from '@/utils/normalizedDeal.js'
@@ -46,6 +46,7 @@ const ALL_TABS = [
   { key: 'favorites', label: 'Favorites', icon: '♥' },
   { key: 'scenarios', label: 'Scenarios' },
   { key: 'curated', label: 'Curated' },
+  { key: 'baker', label: 'Baker Bridge' },
   { key: 'clubgames', label: 'Club' },
   { key: 'library', label: 'Library' },
   { key: 'pbn', label: 'Paste' },
@@ -71,7 +72,11 @@ watch(activeTab, (t) => {
     localStorage.setItem(TAB_KEY, t)
   } catch { /* ignore */ }
 })
-const isScenarioTab = computed(() => activeTab.value === 'scenarios' || activeTab.value === 'curated')
+// The lesson menus: Scenarios (PBS's full set), Curated (PBS's coaching set),
+// Baker Bridge (Baker's lessons). `src` names one of them on a menu item.
+const MENU_TABS = ['scenarios', 'curated', 'baker']
+const isScenarioTab = computed(() => MENU_TABS.includes(activeTab.value))
+const SRC_LABEL = { scenarios: 'Scenarios', curated: 'Curated', baker: 'Baker Bridge' }
 
 // single (default) vs multi selection
 const multi = ref(false)
@@ -127,9 +132,11 @@ const pool = ref([...(props.modelValue.items || [])])
 watch(pool, () => emit('update:modelValue', selectionFrom(pool.value)), { deep: true })
 
 // drawOrder asserted by kind (no user control).
+// Baker's lessons are in teaching order, so they're dealt in order.
 const RANDOM_KINDS = new Set(['scenario', 'random', 'script'])
+const isRandomRef = (r) => RANDOM_KINDS.has(r.kind) && r.repo !== 'baker'
 function selectionFrom(items) {
-  const drawOrder = items.length && items.every((r) => RANDOM_KINDS.has(r.kind)) ? 'random' : 'sequential'
+  const drawOrder = items.length && items.every(isRandomRef) ? 'random' : 'sequential'
   return { items, options: { drawOrder } }
 }
 
@@ -147,11 +154,12 @@ function choose(ref_) {
 // its own manifest (coaching-curated/toc.json), names + descriptions built in.
 const scenarioMenu = ref([])
 const curatedMenu = ref([])
+const bakerMenu = ref([])
 const menuLoading = ref(false)
 const menuError = ref('')
 const fileMeta = ref({}) // scenario file -> { bbaWorks, buttonText, title, description }
 
-const activeMenu = computed(() => (activeTab.value === 'curated' ? curatedMenu.value : scenarioMenu.value))
+const activeMenu = computed(() => ({ curated: curatedMenu.value, baker: bakerMenu.value })[activeTab.value] || scenarioMenu.value)
 const activeLoading = computed(() => menuLoading.value)
 const activeError = computed(() => menuError.value)
 
@@ -179,7 +187,16 @@ async function loadCuratedMenu() {
     if (activeTab.value === 'curated') menuError.value = e?.message || 'Could not load the curated menu.'
   }
 }
+async function loadBakerMenu() {
+  if (bakerMenu.value.length) return
+  try {
+    bakerMenu.value = await fetchBakerMenu()
+  } catch (e) {
+    if (activeTab.value === 'baker') menuError.value = e?.message || 'Could not load the Baker Bridge lessons.'
+  }
+}
 function ensureMenu(tab) {
+  if (tab === 'baker' && props.allow.tabs.includes('baker')) loadBakerMenu()
   if (tab === 'scenarios' && props.allow.tabs.includes('scenarios')) loadScenarioMenu()
   if (tab === 'curated' && props.allow.tabs.includes('curated')) loadCuratedMenu()
   if (tab === 'clubgames' && props.allow.tabs.includes('clubgames')) ensureClub()
@@ -194,34 +211,35 @@ watch(filter, (q) => {
   if (!q) return
   if (props.allow.tabs.includes('scenarios')) loadScenarioMenu()
   if (props.allow.tabs.includes('curated')) loadCuratedMenu()
+  if (props.allow.tabs.includes('baker')) loadBakerMenu()
 })
 
 // BBA doesn't support this convention → flag it (better with a human partner).
-// (Scenarios only; curated items aren't in fileMeta.)
+// (Scenarios only; curated and Baker items aren't in fileMeta.)
 const bbaUnsupported = (file) => fileMeta.value[file]?.bbaWorks === false
 // Display name: .btn button-text (scenarios) or toc name (curated), falling back
 // to the menu label until metadata resolves. Tooltip: the harvested description.
 const displayLabel = (it) => fileMeta.value[it.file]?.buttonText || it.label
 const descFor = (it) => fileMeta.value[it.file]?.description || it.description || ''
 
-function makeRef(item, curated) {
+// Which menu a ref came from: 'scenarios' | 'curated' | 'baker'.
+const refSrc = (r) => (r.repo === 'baker' ? 'baker' : r.curated ? 'curated' : 'scenarios')
+function makeRef(item, src) {
   const label = displayLabel(item)
-  if (fresh.value && !curated) return { kind: 'script', repo: 'pbs', file: item.file, label }
+  if (src === 'baker') return { kind: 'scenario', repo: 'baker', file: item.file, label }
+  if (fresh.value && src === 'scenarios') return { kind: 'script', repo: 'pbs', file: item.file, label }
   const r = { kind: 'scenario', repo: 'pbs', file: item.file, label }
-  if (curated) r.curated = true
+  if (src === 'curated') r.curated = true
   return r
 }
-function isPicked(file, curated) {
-  return pool.value.some(
-    (r) => (r.kind === 'scenario' || r.kind === 'script') && r.file === file && !!r.curated === !!curated,
-  )
+const sameItem = (r, file, src) => (r.kind === 'scenario' || r.kind === 'script') && r.file === file && refSrc(r) === src
+function isPicked(file, src) {
+  return pool.value.some((r) => sameItem(r, file, src))
 }
-function onPick(item, curated) {
-  const ref_ = makeRef(item, curated)
+function onPick(item, src) {
+  const ref_ = makeRef(item, src)
   if (!multi.value) return choose(ref_)
-  const idx = pool.value.findIndex(
-    (r) => (r.kind === 'scenario' || r.kind === 'script') && r.file === item.file && !!r.curated === !!curated,
-  )
+  const idx = pool.value.findIndex((r) => sameItem(r, item.file, src))
   if (idx >= 0) pool.value.splice(idx, 1)
   else pool.value.push(ref_)
 }
@@ -232,22 +250,23 @@ const flatResults = computed(() => {
   if (!q) return null
   const out = []
   const seen = new Set()
-  const scan = (menu, curated) => {
+  const scan = (menu, src) => {
     for (const node of menu) {
       if (node.type !== 'section') continue
       for (const it of node.items) {
         const label = displayLabel(it)
         const desc = descFor(it)
         if (!(norm(label).includes(q) || norm(it.label).includes(q) || norm(desc).includes(q))) continue
-        const key = (curated ? 'c:' : 's:') + it.file
+        const key = `${src}:${it.file}`
         if (seen.has(key)) continue
         seen.add(key)
-        out.push({ file: it.file, label, description: desc, section: node.label, curated })
+        out.push({ key, file: it.file, label, description: desc, section: node.label, src })
       }
     }
   }
-  scan(scenarioMenu.value, false)
-  scan(curatedMenu.value, true)
+  scan(scenarioMenu.value, 'scenarios')
+  scan(curatedMenu.value, 'curated')
+  scan(bakerMenu.value, 'baker')
   return out
 })
 
@@ -298,12 +317,12 @@ function submit() {
 
 // ── Favorites / History helpers ─────────────────────────────────────────────
 // Favorite the scenario itself (not its fresh/script variant).
-const favRefFor = (it, curated) => ({
+const favRefFor = (it, src) => ({
   kind: 'scenario',
-  repo: 'pbs',
+  repo: src === 'baker' ? 'baker' : 'pbs',
   file: it.file,
   label: displayLabel(it),
-  ...(curated ? { curated: true } : {}),
+  ...(src === 'curated' ? { curated: true } : {}),
 })
 const sameRef = (a, b) => refKey(a) === refKey(b)
 function pickRef(r) {
@@ -313,7 +332,7 @@ function pickRef(r) {
 function refTag(r) {
   switch (r.kind) {
     case 'scenario':
-      return r.curated ? 'Curated' : 'Scenario'
+      return r.repo === 'baker' ? 'Baker Bridge' : r.curated ? 'Curated' : 'Scenario'
     case 'random':
       return 'Random'
     case 'pbn':
@@ -457,20 +476,20 @@ const isGamePicked = (g) => pool.value.some((r) => sameRef(r, clubGameRef(g)))
       <!-- Flat filter results — two-line rows give context to same-named scenarios -->
       <ul v-if="flatResults" class="dsp-list">
         <li v-if="flatResults.length === 0" class="dsp-empty">No matches.</li>
-        <li v-for="it in flatResults" :key="(it.curated ? 'c:' : 's:') + it.file">
-          <div class="dsp-result-row" :class="{ unsupported: !it.curated && bbaUnsupported(it.file) }">
+        <li v-for="it in flatResults" :key="it.key">
+          <div class="dsp-result-row" :class="{ unsupported: it.src === 'scenarios' && bbaUnsupported(it.file) }">
             <component
               :is="multi ? 'label' : 'button'"
               :type="multi ? undefined : 'button'"
               class="dsp-result dsp-hit"
               :title="it.description || ''"
-              @click="!multi && onPick(it, it.curated)"
+              @click="!multi && onPick(it, it.src)"
             >
-              <input v-if="multi" type="checkbox" :checked="isPicked(it.file, it.curated)" @change="onPick(it, it.curated)" />
+              <input v-if="multi" type="checkbox" :checked="isPicked(it.file, it.src)" @change="onPick(it, it.src)" />
               <span class="dsp-result-main">
                 <span class="dsp-result-top">
                   <span class="dsp-result-label">{{ it.label }}</span>
-                  <span class="dsp-origin">{{ it.curated ? 'Curated' : 'Scenarios' }} · {{ it.section }}</span>
+                  <span class="dsp-origin">{{ SRC_LABEL[it.src] }} · {{ it.section }}</span>
                 </span>
                 <span v-if="it.description" class="dsp-result-desc">{{ it.description }}</span>
               </span>
@@ -478,9 +497,9 @@ const isGamePicked = (g) => pool.value.some((r) => sameRef(r, clubGameRef(g)))
             <button
               type="button"
               class="dsp-star"
-              :class="{ on: isFavorite(favRefFor(it, it.curated)) }"
-              :title="isFavorite(favRefFor(it, it.curated)) ? 'Remove favorite' : 'Add favorite'"
-              @click.stop="toggleFavorite(favRefFor(it, it.curated))"
+              :class="{ on: isFavorite(favRefFor(it, it.src)) }"
+              :title="isFavorite(favRefFor(it, it.src)) ? 'Remove favorite' : 'Add favorite'"
+              @click.stop="toggleFavorite(favRefFor(it, it.src))"
             >
               <svg class="dsp-heart"><use href="#dsp-heart-sym" /></svg>
             </button>
@@ -497,6 +516,7 @@ const isGamePicked = (g) => pool.value.some((r) => sameRef(r, clubGameRef(g)))
           </div>
           <span class="dsp-subhint">
             <template v-if="activeTab === 'curated'">Hand-curated coaching set — smaller and vetted.</template>
+            <template v-else-if="activeTab === 'baker'">Baker Bridge lessons, with each board’s auction, opening lead and lesson notes.</template>
             <template v-else><span class="dsp-swatch"></span> orange = BBA doesn’t know it (better with a human partner)</template>
           </span>
         </div>
@@ -512,21 +532,21 @@ const isGamePicked = (g) => pool.value.some((r) => sameRef(r, clubGameRef(g)))
                   v-for="it in node.items"
                   :key="it.file"
                   class="dsp-leaf"
-                  :class="{ unsupported: activeTab !== 'curated' && bbaUnsupported(it.file) }"
+                  :class="{ unsupported: activeTab === 'scenarios' && bbaUnsupported(it.file) }"
                 >
                   <label v-if="multi" class="dsp-hit" :title="descFor(it)">
-                    <input type="checkbox" :checked="isPicked(it.file, activeTab === 'curated')" @change="onPick(it, activeTab === 'curated')" />
+                    <input type="checkbox" :checked="isPicked(it.file, activeTab)" @change="onPick(it, activeTab)" />
                     <span class="dsp-leaf-label">{{ displayLabel(it) }}</span>
                   </label>
-                  <button v-else type="button" class="dsp-hit" :title="descFor(it)" @click="onPick(it, activeTab === 'curated')">
+                  <button v-else type="button" class="dsp-hit" :title="descFor(it)" @click="onPick(it, activeTab)">
                     <span class="dsp-leaf-label">{{ displayLabel(it) }}</span>
                   </button>
                   <button
                     type="button"
                     class="dsp-star"
-                    :class="{ on: isFavorite(favRefFor(it, activeTab === 'curated')) }"
-                    :title="isFavorite(favRefFor(it, activeTab === 'curated')) ? 'Remove favorite' : 'Add favorite'"
-                    @click.stop="toggleFavorite(favRefFor(it, activeTab === 'curated'))"
+                    :class="{ on: isFavorite(favRefFor(it, activeTab)) }"
+                    :title="isFavorite(favRefFor(it, activeTab)) ? 'Remove favorite' : 'Add favorite'"
+                    @click.stop="toggleFavorite(favRefFor(it, activeTab))"
                   >
                     <svg class="dsp-heart"><use href="#dsp-heart-sym" /></svg>
                   </button>

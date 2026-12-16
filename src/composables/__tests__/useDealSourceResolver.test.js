@@ -10,7 +10,7 @@ const { fetchEntryMock, fetchGameMock } = vi.hoisted(() => ({
 
 vi.mock('@/utils/pbsScenarios.js', async (importActual) => {
   const actual = await importActual()
-  return { ...actual, fetchScenarioDeals: vi.fn(), fetchScenarioScript: vi.fn() }
+  return { ...actual, fetchLessonBoards: vi.fn(), fetchScenarioScript: vi.fn() }
 })
 vi.mock('@/utils/dealerClient.js', () => ({ generateBoardPbn: vi.fn() }))
 vi.mock('@/composables/useDealLibrary.js', () => ({ useDealLibrary: () => ({ fetchEntry: fetchEntryMock }) }))
@@ -20,7 +20,7 @@ import {
   refBoards, nextBoard, materialize, isGenerator, describeSelection,
   makeRandomDealPbn, clearResolverCache, usePbnBoardNumbers,
 } from '../useDealSourceResolver.js'
-import { fetchScenarioDeals, fetchScenarioScript, dealToMinimalPbn } from '@/utils/pbsScenarios.js'
+import { fetchLessonBoards, fetchScenarioScript, dealToMinimalPbn } from '@/utils/pbsScenarios.js'
 import { boardToMinimalPbn } from '@/utils/normalizedDeal.js'
 import { parsePbn } from '@/utils/pbnParser.js'
 import { generateBoardPbn } from '@/utils/dealerClient.js'
@@ -49,17 +49,25 @@ describe('refBoards', () => {
   })
 
   it('resolves a scenario ref and caches it (one fetch across two calls)', async () => {
-    fetchScenarioDeals.mockResolvedValue(deals(2))
+    fetchLessonBoards.mockResolvedValue([board(1), board(2)])
     const ref = { kind: 'scenario', repo: 'pbs', file: 'Stayman', label: 'Stayman' }
     expect(await refBoards(ref)).toHaveLength(2)
     await refBoards(ref)
-    expect(fetchScenarioDeals).toHaveBeenCalledTimes(1)
+    expect(fetchLessonBoards).toHaveBeenCalledTimes(1)
   })
 
-  it('curated:true forces the bba-filtered set (no /pbn fallback) — D-A', async () => {
-    fetchScenarioDeals.mockResolvedValue(deals(1))
+  it('curated:true reads the curated set; repo baker reads Baker Bridge', async () => {
+    fetchLessonBoards.mockResolvedValue([board(1)])
     await refBoards({ kind: 'scenario', repo: 'pbs', file: 'Stayman', curated: true })
-    expect(fetchScenarioDeals).toHaveBeenCalledWith('Stayman', { curated: true })
+    expect(fetchLessonBoards).toHaveBeenCalledWith('Stayman', { repo: 'pbs', curated: true })
+    await refBoards({ kind: 'scenario', repo: 'baker', file: 'ThirdHand' })
+    expect(fetchLessonBoards).toHaveBeenCalledWith('ThirdHand', { repo: 'baker', curated: false })
+  })
+
+  it('keeps each board whole: the auction, the lead and the narrative reach the tables', async () => {
+    const text = `${board(1).trim()}\n[Declarer "S"]\n[Contract "3N"]\n[Auction "S"]\n1N Pass 3N AP\n[Play "W"]\nSK\n{West leads the \\SK.\n\nPlan the play.}\n`
+    const { boardsPbn } = await materialize({ items: [{ kind: 'pbn', label: 'P', text }] })
+    for (const t of ['[Auction "S"]', '1N Pass 3N AP', '[Play "W"]', 'SK', '[Declarer "S"]', 'Plan the play.']) expect(boardsPbn).toContain(t)
   })
 
   it('resolves a library file entry', async () => {

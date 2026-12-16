@@ -5,6 +5,7 @@
 // LocalEngine (board manager) and the embedded ?pbn= path share one parser.
 
 import { SEAT_ORDER } from './handAnalysis.js'
+import { splitPbnBoards } from './pbnBoards.js'
 
 // HandDisplay expects { spades:[], hearts:[], diamonds:[], clubs:[] } per seat.
 // `deal` is a PBN deal string like "N:AK.. .. .. ..".
@@ -39,13 +40,9 @@ export function makeDeal(dealString, { board = '?', dealer = 'N', vulnerable = '
 // Parse a (possibly multi-board) PBN text into deal objects.
 export function parsePbnDeals(text) {
   const deals = []
-  const tagRe = /\[(\w+)\s+"([^"]*)"\]/g
-  for (const block of String(text || '').split(/\n\s*\n/)) {
-    const tags = {}
-    let m
-    tagRe.lastIndex = 0
-    while ((m = tagRe.exec(block)) !== null) tags[m[1]] = m[2]
-    if (!tags.Deal) continue
+  // whole boards can hold blank lines and [tags] in their narrative, so split
+  // by board and read the tags outside the commentary
+  for (const { tags } of splitPbnBoards(text)) {
     const deal = makeDeal(tags.Deal, {
       board: tags.Board || '?',
       dealer: tags.Dealer || 'N',

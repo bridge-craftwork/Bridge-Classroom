@@ -64,6 +64,15 @@ describe('consoleScene', () => {
     }
   })
 
+  it('a Notes tab with the board’s narrative, only when the file has one', () => {
+    const deck = { loaded: true, label: 'Third Hand', board: 3, total: 20 }
+    const ids = (sc) => sc.panel.tabs.map((t) => t.id)
+    expect(ids(consoleScene(lobby, { deck }))).not.toContain('notes')
+    const tab = consoleScene(lobby, { deck, notes: ['Play the ♠Q.'] }).panel.tabs.find((t) => t.id === 'notes')
+    expect(tab).toMatchObject({ label: 'Notes', title: 'Board 3: the lesson', lines: ['Play the ♠Q.'] })
+    expect(buildPlan(consoleScene(lobby, { deck, notes: ['x'] }), { layout: 'wide' }).panel).toBeTruthy()
+  })
+
   it('puts the lobby in the panel and the switch in the bar', () => {
     const scene = consoleScene(lobby, { density: 'summary' })
     const tab = scene.panel.tabs.find((t) => t.id === 'lobby')

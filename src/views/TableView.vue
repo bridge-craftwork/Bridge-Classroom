@@ -166,7 +166,7 @@ const {
 } = host
 
 const pickerAllow = {
-  tabs: ['favorites', 'scenarios', 'curated', 'clubgames', 'library', 'pbn', 'random', 'history'],
+  tabs: ['favorites', 'scenarios', 'curated', 'baker', 'clubgames', 'library', 'pbn', 'random', 'history'],
   options: ['fresh'],
 }
 const showPicker = ref(false)

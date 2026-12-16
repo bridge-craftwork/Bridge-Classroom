@@ -19,13 +19,12 @@
 
 import { ref } from 'vue'
 import {
-  fetchScenarioDeals,
+  fetchLessonBoards,
   fetchScenarioScript,
-  dealToMinimalPbn,
   prettifyLabel,
 } from '../utils/pbsScenarios.js'
+import { numberBoard, wholeBoards } from '../utils/pbnBoards.js'
 import { clubGameBoards, boardToMinimalPbn } from '../utils/normalizedDeal.js'
-import { parsePbn } from '../utils/pbnParser.js'
 import { generateBoardPbn } from '../utils/dealerClient.js'
 import { useDealLibrary } from './useDealLibrary.js'
 import { useClubGames } from './useClubGames.js'
@@ -108,7 +107,7 @@ function poolSignature(items, drawOrder) {
 function categoryOf(r) {
   switch (r.kind) {
     case 'scenario':
-      return r.curated ? 'Curated' : 'Scenarios'
+      return r.repo === 'baker' ? 'Baker Bridge' : r.curated ? 'Curated' : 'Scenarios'
     case 'script':
       return 'Scenarios'
     case 'clubgame':
@@ -161,20 +160,20 @@ async function loadClubGameBoards(r) {
 async function resolveSetRef(r) {
   const label = labelFor(r)
   switch (r.kind) {
+    // Lesson files and pasted or saved PBN keep each board whole: its auction,
+    // opening lead and narrative go to the tables (the console's "file's
+    // auction" / "file's lead" and its lesson notes).
     case 'scenario': {
-      if (r.repo === 'baker') {
-        throw new Error('Baker scenarios are not yet wired in the resolver (deal-source-implementation §1).')
-      }
-      const deals = await fetchScenarioDeals(r.file, { curated: !!r.curated })
-      return deals.map((d, i) => ({ pbn: dealToMinimalPbn(d, i + 1), label }))
+      const boards = await fetchLessonBoards(r.file, { repo: r.repo, curated: !!r.curated })
+      return boards.map((pbn) => ({ pbn, label }))
     }
     case 'library': {
       const entry = await useDealLibrary().fetchEntry(r.entryId)
       if (!entry || !entry.payload) throw new Error('Library file is unavailable.')
       if (entry.kind && entry.kind !== 'file') throw new Error('That library entry is not a board file.')
-      const deals = parsePbn(entry.payload).filter((d) => d.dealString)
-      if (!deals.length) throw new Error('That library file has no boards.')
-      return deals.map((d, i) => ({ pbn: dealToMinimalPbn(d, i + 1), label }))
+      const boards = wholeBoards(entry.payload)
+      if (!boards.length) throw new Error('That library file has no boards.')
+      return boards.map((pbn) => ({ pbn, label }))
     }
     case 'clubboard': {
       const boards = await loadClubGameBoards(r)
@@ -196,9 +195,9 @@ async function resolveSetRef(r) {
       return out
     }
     case 'pbn': {
-      const deals = parsePbn(r.text).filter((d) => d.dealString)
-      if (!deals.length) throw new Error('That PBN has no boards.')
-      return deals.map((d, i) => ({ pbn: dealToMinimalPbn(d, i + 1), label }))
+      const boards = wholeBoards(r.text)
+      if (!boards.length) throw new Error('That PBN has no boards.')
+      return boards.map((pbn) => ({ pbn, label }))
     }
     case 'userColl':
       throw new Error('User Collections are not yet wired in the resolver (deal-source-spec §7).')
@@ -340,7 +339,7 @@ export async function nextBoard(selection) {
 
 // Renumber a single-board PBN so a concatenated multi-board file is well-formed.
 function renumberBoard(pbn, n) {
-  return pbn.replace(/\[Board "[^"]*"\]/, `[Board "${n}"]`)
+  return numberBoard(pbn, n)
 }
 
 // Board-numbering policy (shared by BOTH the stream path — LocalEngine/solo — and

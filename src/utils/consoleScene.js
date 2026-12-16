@@ -116,6 +116,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.help       [{ tableId, seat, name }] — students who asked for help, oldest first
  * @param opts.poll       { poll, tally, shown } — the poll that's open (utils/poll.js), or null
  * @param opts.chat       ['Table 2 · Ana: …', …] — the latest chat, oldest first
+ * @param opts.notes      the current board's narrative from the file, as paragraphs (or none)
  * @param opts.teacher    the teacher's first name, for the bar's title ("Rick’s class")
  */
 export function consoleScene(lobby, opts = {}) {
@@ -199,6 +200,8 @@ export function consoleScene(lobby, opts = {}) {
       // The board script: how each board's auction and play run, from the file.
       groups: scriptGroups(settings),
     },
+    // The file's narrative for the board on the tables (the teacher's notes; students don't see it)
+    ...(opts.notes?.length ? [{ id: 'notes', label: 'Notes', title: `Board ${deck.board}: the lesson`, lines: opts.notes }] : []),
     {
       id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
       act: 'seatpolicy',
