@@ -144,6 +144,15 @@ function setBoardMode(mode, lead) {
   if (typeof lead === 'boolean') msg.lead = lead
   return socket.send(msg)
 }
+// Make the call or play the card for the seat on turn at a table: a bot that
+// strays from the lesson (pause the bots, play it, resume), or an absent player.
+function bidFor(tableId, call) {
+  return socket.send({ t: 'bid', table: tableId, call })
+}
+function playFor(tableId, card) {
+  return socket.send({ t: 'play', table: tableId, card })
+}
+
 function pauseBots(on) {
   return socket.send({ t: 'pause_bots', on: !!on })
 }
@@ -206,6 +215,8 @@ export function useTeacherConsole() {
     setBotMode,
     setBoardMode,
     pauseBots,
+    bidFor,
+    playFor,
     forceAdvance,
     claimRuling,
     assignSeat,
