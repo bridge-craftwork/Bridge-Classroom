@@ -61,8 +61,11 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
 /**
  * The Poll tab: a line for the question (blank for the usual one) with a button
  * per kind of answer, then the answers so far and the buttons for them.
+ * `page`: the class is looking at the teacher's page or screen, so a declarer's
+ * plan is about the hand shown there, not the tables' board; the teacher says
+ * whether it's notrump (count winners) or a suit contract (count losers).
  */
-export function pollTab(open) {
+export function pollTab(open, { page = false } = {}) {
   const poll = open?.poll || null
   const tab = {
     id: 'poll', label: 'Poll', count: poll && open.tally ? open.tally.answered : 0, title: 'Ask the class',
@@ -72,12 +75,16 @@ export function pollTab(open) {
         { id: 'poll-bid', label: 'Bidding box' },
         { id: 'poll-card', label: 'A card' },
         { id: 'poll-text', label: 'Typed answer' },
-        { id: 'poll-plan', label: 'Declarer’s plan' },
+        ...(page
+          ? [{ id: 'poll-plan-nt', label: 'Plan: notrump' }, { id: 'poll-plan-suit', label: 'Plan: suit contract' }]
+          : [{ id: 'poll-plan', label: 'Declarer’s plan' }]),
       ],
     },
   }
   if (!poll || !open.tally) {
-    tab.lines = ['Type a question, or leave it blank for the usual one, then choose how the students answer. A declarer’s plan uses the board on the tables once it has a contract.']
+    tab.lines = [page
+      ? 'Type a question, or leave it blank for the usual one, then choose how the students answer. A plan is for the hand on your page: the students fill in the form beside it.'
+      : 'Type a question, or leave it blank for the usual one, then choose how the students answer. A declarer’s plan uses the board on the tables once it has a contract.']
     return tab
   }
   tab.tally = tallyBlock(poll, open.tally)
@@ -182,7 +189,7 @@ export function consoleScene(lobby, opts = {}) {
         { id: 'chat', label: opts.chatOpen ? '💬 Close the chat' : '💬 Chat…' },
       ],
     },
-    pollTab(opts.poll),
+    pollTab(opts.poll, { page: away }),
     {
       id: 'source', label: 'Source', title: deck.loaded ? deck.label || 'Deal set' : 'No deal loaded',
       lines: deck.loaded

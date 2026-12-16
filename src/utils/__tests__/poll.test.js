@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { classNames, cleanAnswer, clientId, makePoll, planBoard, pollAnswers, resultsFor, studentPollScene } from '../poll.js'
 import { pollTab } from '../consoleScene.js'
-import { tallyPoll } from '@bridge-craftwork/bridge-components/core'
+import { pollBlocks, tallyPoll } from '@bridge-craftwork/bridge-components/core'
 
 const B1 = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
 const frame = (name, value, at, id = 7) => ({ key: `poll.ans.${name}`, to: 'teacher', value: { id, value }, from: { name }, at })
@@ -15,7 +15,9 @@ describe('class polls', () => {
     expect(cleanAnswer('text', '  ')).toBeNull()
     expect(cleanAnswer('text', 'x'.repeat(300))).toHaveLength(200)
     expect(cleanAnswer('plan', { goal: 9, counts: { S: 2, H: 99 }, tech: { Finesse: ['H', 'Z'], '<b>': ['S'] } }))
-      .toEqual({ goal: 9, counts: { S: 2, H: null, D: null, C: null }, tech: { Finesse: ['H'] } })
+      .toEqual({ goal: 9, counts: { S: 2, H: null, D: null, C: null }, tech: { Finesse: ['H'] }, trumps: null, notes: '' })
+    expect(cleanAnswer('plan', { trumps: false, notes: `  ${'n'.repeat(300)}` })).toMatchObject({ trumps: false, notes: 'n'.repeat(200) })
+    expect(cleanAnswer('plan', { trumps: 'yes', notes: 5 })).toMatchObject({ trumps: null, notes: '' })
   })
   it('keeps the latest answer per student to the current poll', () => {
     const poll = { id: 7, kind: 'bid' }
@@ -33,6 +35,17 @@ describe('class polls', () => {
     const scene = studentPollScene(makePoll('plan', '', b, 9))
     expect(scene).toMatchObject({ viewer: 'S', show: ['S', 'N'], played: ['SK'], panel: { mode: 'reading' } })
     expect(scene.panel.poll.question).toBe('Plan the play')
+  })
+  it('on the teacher’s page, a plan is the floating card for the hand shown there', () => {
+    const ids = (t) => t.ask.buttons.map((b) => b.id)
+    expect(ids(pollTab(null))).toContain('poll-plan')
+    expect(ids(pollTab(null, { page: true }))).toEqual(['poll-bid', 'poll-card', 'poll-text', 'poll-plan-nt', 'poll-plan-suit'])
+    const nt = studentPollScene(makePoll('plan', '', { contract: { strain: 'NT' } }, 5))
+    expect(nt).toMatchObject({ kind: 'poll', poll: { kind: 'plan', contract: { strain: 'NT' } } })
+    const blocks = pollBlocks(nt.poll)
+    expect(blocks.find((b) => b.type === 'planform')).toBeTruthy()
+    expect(JSON.stringify(blocks)).toContain('Count Sure Winners')
+    expect(JSON.stringify(pollBlocks(makePoll('plan', '', { contract: { strain: 'suit' } }, 6)))).toContain('Count Fast and Slow Losers')
   })
   it('every other poll is the floating card', () => {
     expect(studentPollScene(makePoll('bid', 'What now?', null, 1))).toEqual({ kind: 'poll', poll: { id: 1, kind: 'bid', question: 'What now?' } })

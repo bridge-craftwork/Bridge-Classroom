@@ -59,7 +59,9 @@ export function cleanAnswer(kind, v) {
       const ok = suits.filter((s) => ['S', 'H', 'D', 'C'].includes(s))
       if (ok.length) tech[k] = ok
     }
-    return { goal: clampN(v.goal, 0, 13), counts, tech }
+    const trumps = v.trumps === true || v.trumps === false ? v.trumps : null
+    const notes = typeof v.notes === 'string' ? v.notes.trim().slice(0, 200) : ''
+    return { goal: clampN(v.goal, 0, 13), counts, tech, trumps, notes }
   }
   return null
 }

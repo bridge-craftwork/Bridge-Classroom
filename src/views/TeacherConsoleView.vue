@@ -416,9 +416,15 @@ const pollShown = computed(() => !!poll.value && relay.forAll(RESULTS_KEY)?.id =
 const pollAnswerList = computed(() => pollAnswers(relay.setWith('teacher', ANSWER_PREFIX), poll.value))
 const pollTally = computed(() => (poll.value ? tallyPoll(poll.value, pollAnswerList.value, { expected: classNames(lobby.value, currentUser.value?.firstName || '') }) : null))
 function startPoll(kind, text) {
-  if (!POLL_KINDS.includes(kind)) return
   let board = null
-  if (kind === 'plan') {
+  // On the page or screen: a plan for the hand shown there (no board), notrump or a suit contract
+  const onPage = { 'plan-nt': 'NT', 'plan-suit': 'suit' }[kind]
+  if (onPage) {
+    kind = 'plan'
+    board = { contract: { strain: onPage } }
+  } else if (!POLL_KINDS.includes(kind)) {
+    return
+  } else if (kind === 'plan') {
     board = planBoard(lobby.value)
     if (!board) return say('A declarer’s plan needs a contract on the tables: finish the auction first, or use the file’s auction (Source tab).')
   }
