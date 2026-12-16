@@ -623,10 +623,13 @@ function onDeskEvent(ev) {
     case 'seat':
       if (t) menu.value = { tableId: t.table_id, seat: ev.seat }
       return
+    // the teacher plays for the seat on turn (the service checks it's legal)
     case 'card':
-      return notYet('Playing a card for a table')
+      if (t && t.phase === 'play' && t.next_to_act && (!ev.seat || ev.seat === t.next_to_act)) console_.playFor(t.table_id, ev.card)
+      return
     case 'call':
-      return notYet('Bidding for a table')
+      if (t && t.phase === 'bidding') console_.bidFor(t.table_id, ev.call)
+      return
   }
 }
 
