@@ -5,6 +5,14 @@
 // module is a welcome cleanup, not yet done).
 
 import { parsePbn } from './pbnParser.js'
+import { wholeBoards } from './pbnBoards.js'
+
+// Baker Bridge's lessons: the folder its build writes for this app (the same
+// one the Baker Bridge collection reads, useAppConfig.js), with a toc.json in
+// the curated set's shape and a <lesson>.pbn per lesson.
+export const BAKER = {
+  BASE: 'https://raw.githubusercontent.com/bridge-craftwork/Baker-Bridge/main/bridge-classroom',
+}
 
 export const PBS = {
   // Canonical repo since the move to the bridge-craftwork org (PBS #166; the old
@@ -200,8 +208,17 @@ export async function fetchScenarioSkills(tier = 'release') {
 // much smaller hand-picked set with built-in display names + descriptions.
 // Normalized to the same section shape as the button layout.
 export async function fetchCuratedMenu() {
-  const resp = await fetch(`${PBS.RAW_BASE}${PBS.COACHING_CURATED_DIR}/toc.json`)
-  if (!resp.ok) throw new Error(`curated menu fetch failed (${resp.status})`)
+  return tocMenu(`${PBS.RAW_BASE}${PBS.COACHING_CURATED_DIR}/toc.json`, 'curated')
+}
+
+/** Baker Bridge's lessons, from its toc.json (the same shape as the curated one). */
+export async function fetchBakerMenu() {
+  return tocMenu(`${BAKER.BASE}/toc.json`, 'Baker Bridge')
+}
+
+async function tocMenu(url, what) {
+  const resp = await fetch(url)
+  if (!resp.ok) throw new Error(`${what} menu fetch failed (${resp.status})`)
   const toc = await resp.json()
   return (toc.categories || []).map((cat) => ({
     type: 'section',
@@ -226,6 +243,24 @@ export async function fetchScenarioDeals(file, { curated = false } = {}) {
     if (deals.length > 0) return deals
   }
   throw new Error(curated ? `no curated deals for ${file}` : `no deals for ${file}`)
+}
+
+/**
+ * A lesson file's boards, each whole (tags, auction, play and narrative):
+ * PBS's curated set (`curated`), Baker Bridge (`repo: 'baker'`), or PBS's
+ * scenarios (bba-filtered, else /pbn).
+ */
+export async function fetchLessonBoards(file, { repo = 'pbs', curated = false } = {}) {
+  const urls = repo === 'baker'
+    ? [`${BAKER.BASE}/${file}.pbn`]
+    : (curated ? [PBS.COACHING_CURATED_DIR] : [PBS.BBA_FILTERED_DIR, PBS.PBN_DIR]).map((d) => `${PBS.RAW_BASE}${d}/${file}.pbn`)
+  for (const url of urls) {
+    const resp = await fetch(url)
+    if (!resp.ok) continue
+    const boards = wholeBoards(await resp.text())
+    if (boards.length) return boards
+  }
+  throw new Error(`no deals for ${file}`)
 }
 
 // Per-scenario metadata from /btn/<file>.btn — the authoritative display name

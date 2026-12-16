@@ -252,6 +252,7 @@ import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
 import { chatMessage } from '../utils/display.js'
 import { tallyPoll } from '@bridge-craftwork/bridge-components/core'
+import { boardNarrative, splitPbnBoards } from '../utils/pbnBoards.js'
 import { ANSWER_PREFIX, POLL_KEY, POLL_KINDS, RESULTS_KEY, classNames, makePoll, planBoard, pollAnswers, resultsFor } from '../utils/poll.js'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
@@ -519,6 +520,26 @@ watch(connected, (c) => {
   if (c) relay.set('all', 'class', { teacher: currentUser.value?.firstName || 'Your teacher' })
 }, { immediate: true })
 
+// The loaded boards, whole, kept for their narrative (the Notes tab): the
+// service has the set but not the notes. Kept in this tab's session storage
+// so a reload still has them; matched to the deck by label and count.
+const BOARDS_KEY = 'bc.consoleBoards'
+const loadedBoards = ref(readBoards())
+function readBoards() {
+  try { return JSON.parse(sessionStorage.getItem(BOARDS_KEY)) || null } catch { return null }
+}
+function keepBoards(pbn, label) {
+  const boards = splitPbnBoards(pbn).map((b) => b.text)
+  loadedBoards.value = { label, boards }
+  try { sessionStorage.setItem(BOARDS_KEY, JSON.stringify(loadedBoards.value)) } catch { /* too big or private mode */ }
+}
+const boardNotes = computed(() => {
+  const d = deck.value
+  const kept = loadedBoards.value
+  if (!d.loaded || !kept || kept.boards.length !== d.total || (d.label && kept.label && d.label !== kept.label)) return []
+  return boardNarrative(kept.boards[d.board - 1] || '')
+})
+
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
   density: density.value,
@@ -544,6 +565,7 @@ const scene = computed(() => consoleScene(lobby.value, {
   help: helps.value,
   poll: poll.value ? { poll: poll.value, tally: pollTally.value, shown: pollShown.value } : null,
   chat: chatLines.value,
+  notes: boardNotes.value,
   chatOpen: chatOpen.value,
 }))
 const byName = (name) => (lobby.value?.tables || []).find((t) => tableName(t.table_id) === name) || null
@@ -651,7 +673,7 @@ const menu = ref(null) // { tableId, seat } — the open seat-action menu
 const showPicker = ref(false)
 const loadError = ref('')
 const pickerAllow = computed(() => ({
-  tabs: ['favorites', 'scenarios', 'curated', 'clubgames', 'library', 'pbn', 'random', 'history'],
+  tabs: ['favorites', 'scenarios', 'curated', 'baker', 'clubgames', 'library', 'pbn', 'random', 'history'],
   options: ['fresh'],
 }))
 
@@ -662,6 +684,7 @@ async function onLoadSource(selection) {
   try {
     const { boardsPbn, label } = await materialize(selection)
     console_.loadBoards(boardsPbn, label)
+    keepBoards(boardsPbn, label)
     showPicker.value = false
   } catch (e) {
     loadError.value = e?.message || 'Could not load that source.'

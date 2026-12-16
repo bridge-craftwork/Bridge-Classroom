@@ -82,6 +82,7 @@ const allow = computed(() => ({
     'favorites',
     'scenarios',
     'curated',
+    'baker',
     ...(currentUser.value ? ['clubgames'] : []),
     ...(isTeacher.value ? ['library'] : []),
     'pbn',

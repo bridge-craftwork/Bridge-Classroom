@@ -1011,7 +1011,7 @@ function inviteFriends() {
 
 const showPicker = ref(false)
 const pickerAllow = {
-  tabs: ['favorites', 'scenarios', 'curated', 'clubgames', 'library', 'pbn', 'random', 'history'],
+  tabs: ['favorites', 'scenarios', 'curated', 'baker', 'clubgames', 'library', 'pbn', 'random', 'history'],
   options: ['fresh'],
 }
 

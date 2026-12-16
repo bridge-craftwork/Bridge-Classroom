@@ -669,7 +669,8 @@ export function useLocalEngine(config = {}) {
       const deals = parsePbnDeals(drawn.pbn)
       if (!deals.length) return { ok: false, reason: 'drawn board could not be parsed' }
       const r = drawn.ref
-      const scenarioFile = r && (r.kind === 'scenario' || r.kind === 'script') ? r.file : ''
+      // a PBS scenario's file names its BBA scenario; Baker lessons have none
+      const scenarioFile = r && (r.kind === 'scenario' || r.kind === 'script') && r.repo !== 'baker' ? r.file : ''
       return { ok: true, deal: deals[0], scenarioFile, label: drawn.label || describeSelection(selection.value) || 'Deal' }
     },
 
