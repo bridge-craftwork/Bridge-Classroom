@@ -39,6 +39,7 @@ describe('table card choice', () => {
     expect(await resolveSide('bba:Precision', '21GF-GIB', loadCard)).toEqual({ name: 'Precision', rusty: 'Precision', bba: { name: 'Precision' }, source: { kind: 'stock', name: 'Precision' } })
     const smp = await resolveSide('stock:Standard-Modern-Precision', '21GF-GIB', loadCard, async () => 'System type = 3\r\n')
     expect(smp).toEqual({ name: 'Standard-Modern-Precision', rusty: 'Standard-Modern-Precision', bba: { name: 'Standard-Modern-Precision', content: 'System type = 3\r\n' }, source: { kind: 'stock', name: 'Standard-Modern-Precision' } })
+    expect(parseCardKey('stock:Standard-Modern-Precision-KK')).toEqual({ kind: 'stock', name: 'Standard-Modern-Precision-KK' })
     expect(parseCardKey('stock:Unknown')).toEqual({ kind: 'scenario' })
     const mine = await resolveSide('mine:c1', '21GF-GIB', loadCard)
     expect(loadCard).toHaveBeenCalledWith('c1')
