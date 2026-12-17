@@ -28,7 +28,7 @@ export const TABLE_CARDS_KEY = 'bp.tableCards'
  * card's `.bbsa` text, which is a valid BBA card.
  */
 export const RUSTY_STOCK_CARDS = ['Standard-Modern-Precision']
-const RUSTY_STOCK_BBSA = 'https://raw.githubusercontent.com/bridge-craftwork/rusty-bidding-bot/main/cards/bbsa'
+const RUSTY_STOCK_BBSA = 'https://raw.githubusercontent.com/bridge-craftwork/rusty-bidding-bot/v0.27.0/cards/bbsa'
 
 export const SCENARIO_DEFAULT = ''
 
