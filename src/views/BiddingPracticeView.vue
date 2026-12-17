@@ -797,6 +797,9 @@
                 <optgroup v-if="myCardOptions.length" label="My cards">
                   <option v-for="c in myCardOptions" :key="c.id" :value="`mine:${c.id}`">{{ c.name }}</option>
                 </optgroup>
+                <optgroup label="Rusty cards">
+                  <option v-for="n in RUSTY_STOCK_CARDS" :key="n" :value="`stock:${n}`">{{ n }}</option>
+                </optgroup>
                 <optgroup label="BBA cards">
                   <option v-for="n in bbaCardOptions" :key="n" :value="`bba:${n}`">{{ n }}</option>
                 </optgroup>
@@ -882,7 +885,7 @@ import { useUserStore } from '../composables/useUserStore.js'
 import { useTableHandoff } from '../composables/useTableHandoff.js'
 import { useLocalEngine, BIDDERS } from '../composables/engines/localEngine.js'
 import { loadBiddingEngine, saveBiddingEngine, rustyAvailable } from '../utils/biddingEngineSetting.js'
-import { loadTableCards, saveTableCards, listBbaCards, parseCardKey, cardCoverage } from '../utils/tableCards.js'
+import { loadTableCards, saveTableCards, listBbaCards, parseCardKey, cardCoverage, RUSTY_STOCK_CARDS } from '../utils/tableCards.js'
 import { RBB_WASM_INFO } from '../utils/rbbClient.js'
 import { useTableSlots } from '../composables/engines/tableSlots.js'
 import { useTableStatus } from '../composables/engines/useTableStatus.js'
