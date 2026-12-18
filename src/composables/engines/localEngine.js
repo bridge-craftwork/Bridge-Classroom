@@ -156,7 +156,7 @@ export function useLocalEngine(config = {}) {
 
   // Contract + double-dummy overlay (engine-agnostic composable).
   const analysis = useHandAnalysis({ bids, dealer: () => currentDeal.value?.dealer })
-  const { finalContract, doubleDummy, loadDoubleDummy } = analysis
+  const { finalContract, doubleDummy, ddPar, loadDoubleDummy } = analysis
 
   // Displayed board number, applying the shared numbering policy (mirrors the
   // materialize path for served tables, so solo/host/teacher agree): a single
@@ -697,6 +697,7 @@ export function useLocalEngine(config = {}) {
     auctionLoading,
     finalContract,
     doubleDummy,
+    ddPar,
     // derived
     auctionComplete,
     currentSeat,

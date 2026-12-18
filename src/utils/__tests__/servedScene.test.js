@@ -76,6 +76,9 @@ describe('servedScene', () => {
     expect(s.result).toBe('Made +1')
     expect(s.played).toEqual([])
     expect(s.panel.dd).toBe('88aabb9aab2433224332')
+    expect(s.panel.ddPar).toBeUndefined()
+    const par = { score_ns: 460, contracts: [] }
+    expect(servedScene({ ...t, ddPar: par }).panel.ddPar).toBe(par)
     expect(s.panel.notices.map((n) => n.text)).toContain('S claimed at trick 5.')
     expect(servedScene({ ...t, claimRecord: { seat: 'S', at_trick: 7 } }).panel.notices.map((n) => n.text)).toContain('You claimed at trick 7.')
     expect(servedScene({ ...t, claimRecord: { seat: 'E', at_trick: 7, ruling: true } }).panel.notices.map((n) => n.text)).toContain('Your teacher ruled at trick 7.')

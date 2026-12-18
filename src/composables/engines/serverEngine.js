@@ -21,7 +21,7 @@ import { useTableSocket } from '../useTableSocket.js'
 import { useDealSourceResolver } from '../useDealSourceResolver.js'
 import { SUIT_SYMBOLS } from '../../utils/cardFormatting.js'
 import { SERVER_CAPABILITIES } from './tableEngine.js'
-import { fetchDoubleDummy } from '../../utils/ddsClient.js'
+import { fetchDoubleDummy, fetchDoubleDummyAndPar } from '../../utils/ddsClient.js'
 import { fetchAuction } from '../../utils/bbaClient.js'
 import { firstNewDivergence, isLegalCall, seatAtIndex } from '../../utils/handAnalysis.js'
 import { useClaimFlow } from '../useClaimFlow.js'
@@ -123,6 +123,7 @@ export function useServerEngine() {
 
   // ── Double-dummy review overlay ────────────────────────────────────────
   const doubleDummy = ref(null)
+  const ddPar = ref(null) // the solver's par, from the board's vulnerability
   let ddToken = 0
 
   // Capture the full 13-card deal the moment it's dealt. The server now un-redacts
@@ -147,13 +148,18 @@ export function useServerEngine() {
   watch([() => phase.value, fullDeal], async ([ph, deal]) => {
     if (!(capabilities.doubleDummy && ph === 'complete' && deal)) {
       doubleDummy.value = null
+      ddPar.value = null
       ddToken++
       return
     }
     if (doubleDummy.value) return
     const token = ++ddToken
-    const dd = await getDoubleDummy({ hands: deal, vulnerable: vulnerable.value })
-    if (token === ddToken) doubleDummy.value = dd
+    let got = null
+    try { got = await fetchDoubleDummyAndPar({ hands: deal, vulnerable: vulnerable.value }) } catch { got = null }
+    if (token === ddToken) {
+      doubleDummy.value = got?.ddtricks || null
+      ddPar.value = got?.par || null
+    }
   })
 
   // ── BBA "expected auction" comparison (per-viewer, your-seat divergence) ──
@@ -585,7 +591,7 @@ export function useServerEngine() {
     canDouble, canRedouble, errorMessage, undoBy,
     remainingTricks, claim, canClaim, claimFlow, claimNote,
     // analysis
-    capabilities, doubleDummy, ddFinalContract,
+    capabilities, doubleDummy, ddPar, ddFinalContract,
     expectedAuction, divergedBids, showBbaCompare, toggleBbaCompare, meanings,
     // derived / display
     showDiagnostics, dealModalOpen, dealSource, settingsOpen, rotateDeals,

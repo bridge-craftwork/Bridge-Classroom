@@ -228,6 +228,7 @@
                   compact
                   :ddtricks="srv.doubleDummy"
                   :final-contract="srv.ddFinalContract"
+                  :par="parForTable(srv.ddPar)"
                 />
                 <ActionCluster
                   v-if="srvSeSlot !== 'double-dummy' && (srv.canManageSeats || srvSeSlot === 'cardplay')"
@@ -623,6 +624,7 @@
                     compact
                     :ddtricks="doubleDummy"
                     :final-contract="finalContract"
+                    :par="parForTable(ddPar)"
                     :diverged="hadDivergence"
                   />
 
@@ -858,6 +860,7 @@ import ActionCluster from '../components/table/ActionCluster.vue'
 import ClaimPanel from '../components/table/ClaimPanel.vue'
 import { useClaimFlow } from '../composables/useClaimFlow.js'
 import { dealControlsReservePx, actionClusterReservePx, doubleDummyReservePx } from '../components/table/clusterMetrics.js'
+import { parForTable } from '../utils/ddsClient.js'
 import { biddingBoxReservePx } from '../components/biddingBoxMetrics.js'
 import { stackedRoundCount } from '../components/auctionMetrics.js'
 import BiddingBox from '../components/BiddingBox.vue'
@@ -1228,7 +1231,7 @@ const {
   currentDeal, dealsDrawn, boardNumber: localBoardNumber, currentScenario, currentScenarioLabel, dealError, dealErrorHint,
   bids, expectedAuction, meanings, conventionsUsed, divergedBids, auctionLoading,
   boardBidder, bidderName, referenceName, rustyInfo, boardCards, rustyFallbacks, fallbackCalls, cardsPending,
-  finalContract, doubleDummy,
+  finalContract, doubleDummy, ddPar,
   auctionComplete, currentSeat, lastNonPassNonDouble, wrongIndicesArray, hadDivergence,
   phase: enginePhase,
   summary, canDouble, canRedouble,

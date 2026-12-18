@@ -135,7 +135,10 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
       error: r ? [`A claim of ${r.additional} wasn’t accepted. ${r.message || ''}`.trim(), limit ? `You can guarantee ${limit.undecided ? 'at least ' : ''}${limit.claimable} more trick${limit.claimable === 1 ? '' : 's'}.` : ''].filter(Boolean).join(' ') : '',
     }
   }
-  if (stage === 'review' && t.doubleDummy) panel.dd = t.doubleDummy
+  if (stage === 'review' && t.doubleDummy) {
+    panel.dd = t.doubleDummy
+    if (t.ddPar) panel.ddPar = t.ddPar
+  }
 
   return {
     board: t.boardNumber || 1,
