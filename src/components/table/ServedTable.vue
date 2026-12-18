@@ -151,6 +151,7 @@ const table = computed(() => ({
   botMode: srv.botMode,
   tricksTaken: srv.tricksTaken,
   doubleDummy: srv.doubleDummy,
+  ddPar: srv.ddPar,
   connection: srv.connectionStatus,
   connectionLabel: srv.connectionLabel,
   errorMessage: srv.errorMessage,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { fetchDoubleDummy } from '../ddsClient.js'
+import { fetchDoubleDummy, fetchDoubleDummyAndPar, parForTable } from '../ddsClient.js'
 import { handsToPbnString, buildDdRows } from '../handAnalysis.js'
 
 // Plan example deal. hands keyed by seat; handsToPbnString emits N,E,S,W order.
@@ -73,5 +73,27 @@ describe('ddtricks renders through buildDdRows (NT-first contract)', () => {
     )
     // South row index 1, NT column index 4.
     expect(flagged).toEqual(['1,4'])
+  })
+})
+
+describe('par', () => {
+  const PAR = { score_ns: 460, score: 'NS 460', contract: 'S 3N+2', contracts: [{ side: 'NS', declarer: 'S', level: 3, strain: 'NT', doubled: false, tricks: 11, result: 2, text: 'S 3N+2' }] }
+  it('asks for par when the deal names the vulnerability, and returns it beside the table', async () => {
+    const fetchFn = mockFetch(async () => ({ ok: true, json: async () => ({ ddtricks: DDTRICKS, cached: false, par: PAR }) }))
+    const got = await fetchDoubleDummyAndPar({ ...DEAL, vulnerable: 'All' })
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body).vul).toBe('All')
+    expect(got).toEqual({ ddtricks: DDTRICKS, par: PAR })
+  })
+  it('without a vulnerability, asks for the table only', async () => {
+    const fetchFn = mockFetch(async () => ({ ok: true, json: async () => ({ ddtricks: DDTRICKS, cached: true }) }))
+    expect(await fetchDoubleDummyAndPar(DEAL)).toEqual({ ddtricks: DDTRICKS, par: null })
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body)).not.toHaveProperty('vul')
+  })
+  it('the table’s par line: the cheapest contract, its declarer and result, the score to that side', () => {
+    expect(parForTable(PAR)).toEqual({ contract: '3NT', declarer: 'S +2', score: 'NS +460' })
+    const sac = { score_ns: 300, contracts: [{ side: 'EW', declarer: 'EW', level: 5, strain: 'H', doubled: true, tricks: 9, result: -2 }] }
+    expect(parForTable(sac)).toEqual({ contract: '5HX', declarer: 'EW -2', score: 'EW -300' })
+    expect(parForTable({ score_ns: 0, contracts: [] }).score).toBe('Passed out')
+    expect(parForTable(null)).toBeNull()
   })
 })

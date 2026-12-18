@@ -9,12 +9,13 @@
 // Exposes:
 //   finalContract   computed { contract, declarer } (empty until the auction ends)
 //   doubleDummy     ref: raw ddtricks string (null until loaded)
+//   ddPar           ref: the solver's par for the deal (null without a vulnerability)
 //   loadDoubleDummy(deal)  fetch DD for a deal (best-effort, latest-wins)
 //   resetDd()       clear DD + invalidate any in-flight fetch
 
 import { ref, computed } from 'vue'
 import { determineContract } from '../utils/handAnalysis.js'
-import { fetchDoubleDummy } from '../utils/ddsClient.js'
+import { fetchDoubleDummyAndPar } from '../utils/ddsClient.js'
 
 function read(src) {
   return typeof src === 'function' ? src() : src?.value
@@ -22,6 +23,7 @@ function read(src) {
 
 export function useHandAnalysis({ bids, dealer }) {
   const doubleDummy = ref(null)
+  const ddPar = ref(null)
   let ddToken = 0
 
   const finalContract = computed(() => {
@@ -33,10 +35,14 @@ export function useHandAnalysis({ bids, dealer }) {
 
   async function loadDoubleDummy(deal) {
     doubleDummy.value = null
+    ddPar.value = null
     const token = ++ddToken
     try {
-      const dd = await fetchDoubleDummy(deal)
-      if (token === ddToken) doubleDummy.value = dd
+      const got = await fetchDoubleDummyAndPar(deal)
+      if (token === ddToken) {
+        doubleDummy.value = got?.ddtricks || null
+        ddPar.value = got?.par || null
+      }
     } catch {
       /* double-dummy is best-effort; leave it null on failure */
     }
@@ -44,8 +50,9 @@ export function useHandAnalysis({ bids, dealer }) {
 
   function resetDd() {
     doubleDummy.value = null
+    ddPar.value = null
     ddToken++ // invalidate any in-flight fetch
   }
 
-  return { finalContract, doubleDummy, loadDoubleDummy, resetDd }
+  return { finalContract, doubleDummy, ddPar, loadDoubleDummy, resetDd }
 }
