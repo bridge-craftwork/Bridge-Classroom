@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::env;
 
 /// Application configuration loaded from environment variables
@@ -78,6 +79,19 @@ pub struct Config {
     /// (same repo, so inline screenshots render off the viewer's session).
     /// Private; maintainers only.
     pub bug_artifacts_repo: String,
+
+    /// Public mirror of beetle reports, by `context.env.app`: the app name to
+    /// the public `owner/repo` that also gets an issue (the note, board and
+    /// cards, never the reporter's name, email or screenshot) when the client
+    /// asks (`context.report.public`). Parsed from `BUG_PUBLIC_REPOS`, e.g.
+    /// `auction-explorer=bridge-craftwork/rusty-bidding-bot`; empty (the
+    /// default) means no app has a public repo.
+    pub bug_public_repos: HashMap<String, String>,
+
+    /// PAT for those public issues (optional): fine-grained, Issues
+    /// read/write on the public repos only. Falls back to `bug_artifacts_token`
+    /// when unset (which then needs access to them).
+    pub bug_public_token: Option<String>,
 
     /// HMAC secret for minting table-service join tickets (optional).
     /// Shared with bridge-table-service, which verifies tickets offline.
@@ -192,6 +206,12 @@ impl Config {
         let bug_artifacts_repo = env::var("BUG_ARTIFACTS_REPO")
             .unwrap_or_else(|_| "bridge-craftwork/bridge-classroom-bug-artifacts".to_string());
 
+        let bug_public_repos =
+            parse_public_repos(&env::var("BUG_PUBLIC_REPOS").unwrap_or_default());
+        let bug_public_token = env::var("BUG_PUBLIC_TOKEN")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
         // Treat an empty TABLE_TICKET_SECRET the same as unset.
         let table_ticket_secret = env::var("TABLE_TICKET_SECRET")
             .ok()
@@ -239,6 +259,8 @@ impl Config {
             github_issues_repo,
             bug_artifacts_token,
             bug_artifacts_repo,
+            bug_public_repos,
+            bug_public_token,
             table_ticket_secret,
             table_service_url,
             card_pdf_url,
@@ -261,4 +283,42 @@ pub enum ConfigError {
 
     #[error("Invalid port number")]
     InvalidPort,
+}
+
+/// Parse `BUG_PUBLIC_REPOS`: comma-separated `app=owner/repo` pairs. Blank
+/// entries, entries without `=`, and repos that are not exactly `owner/repo`
+/// are skipped, so a typo disables one mapping instead of the service.
+pub fn parse_public_repos(raw: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for pair in raw.split(',') {
+        let Some((app, repo)) = pair.split_once('=') else {
+            continue;
+        };
+        let (app, repo) = (app.trim(), repo.trim());
+        let mut parts = repo.split('/');
+        let ok = matches!((parts.next(), parts.next(), parts.next()), (Some(o), Some(r), None) if !o.is_empty() && !r.is_empty())
+            && repo
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
+        if !app.is_empty() && ok {
+            out.insert(app.to_string(), repo.to_string());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod public_repos_tests {
+    use super::parse_public_repos;
+
+    #[test]
+    fn parses_pairs_and_skips_bad_entries() {
+        let m = parse_public_repos(
+            " auction-explorer = bridge-craftwork/rusty-bidding-bot , other=o/r,nope,=x/y,bad=a/b/c,empty=,spaced=a b/c",
+        );
+        assert_eq!(m.len(), 2);
+        assert_eq!(m["auction-explorer"], "bridge-craftwork/rusty-bidding-bot");
+        assert_eq!(m["other"], "o/r");
+        assert!(parse_public_repos("").is_empty());
+    }
 }

@@ -24,6 +24,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 use crate::AppState;
 
@@ -73,11 +74,17 @@ pub struct BugReportResponse {
     pub issue_url: String,
     pub issue_number: i64,
     pub bundle_path: String,
+    /// The public issue, when one was asked for and filed (see `public_issue`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_issue_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_issue_number: Option<i64>,
 }
 
 const BUG_LABEL: &str = "bug-report";
 const FEATURE_LABEL: &str = "feature-request";
 const UA: &str = "bridge-classroom-beetle";
+const GITHUB_API: &str = "https://api.github.com";
 
 /// POST /api/bug-report
 pub async fn create_bug_report(
@@ -187,7 +194,7 @@ pub async fn create_bug_report(
 
     // The ONE call the reporter waits on. Still fails loudly: if the issue can't
     // be filed there is no report, and they should know now and retry.
-    let issue = create_issue(&client, repo, token, &title, &body, labels).await?;
+    let issue = create_issue(&client, GITHUB_API, repo, token, &title, &body, labels).await?;
 
     // Back-reference goes in before the write, not after it.
     if let Value::Object(ref mut map) = context {
@@ -269,6 +276,27 @@ pub async fn create_bug_report(
         );
     });
 
+    // The public issue (only where env.app maps to a public repo AND the client
+    // asked for it): fail soft, so the report is never lost to it.
+    let public = match public_repo_for(&state.config.bug_public_repos, &context) {
+        Some(public_repo) => {
+            let ptoken = state.config.bug_public_token.as_deref().unwrap_or(token);
+            file_public_issue(
+                &client,
+                GITHUB_API,
+                public_repo,
+                ptoken,
+                note,
+                &env,
+                &board,
+                &cards,
+                is_feature,
+            )
+            .await
+        }
+        None => None,
+    };
+
     tracing::info!(
         event = "beetle_report_filed",
         issue = issue.number, bundle = %bundle_path,
@@ -279,6 +307,8 @@ pub async fn create_bug_report(
         issue_url: issue.html_url,
         issue_number: issue.number,
         bundle_path,
+        public_issue_url: public.as_ref().map(|i| i.html_url.clone()),
+        public_issue_number: public.as_ref().map(|i| i.number),
     }))
 }
 
@@ -338,13 +368,14 @@ struct IssueResponse {
 
 async fn create_issue(
     client: &Client,
+    api_base: &str,
     repo: &str,
     token: &str,
     title: &str,
     body: &str,
     labels: Vec<String>,
 ) -> Result<IssueResponse, (StatusCode, String)> {
-    let url = format!("https://api.github.com/repos/{repo}/issues");
+    let url = format!("{api_base}/repos/{repo}/issues");
     let resp = client
         .post(&url)
         .header("Authorization", format!("Bearer {token}"))
@@ -377,6 +408,84 @@ async fn create_issue(
             "Unexpected response from the issue tracker".to_string(),
         )
     })
+}
+
+// ── the public issue ─────────────────────────────────────────────────────────
+
+/// The env keys a public issue shows: what identifies the build and the page,
+/// nothing about the reporter's machine, location or session.
+const PUBLIC_ENV_KEYS: &[&str] = &["app", "engine", "page", "version", "commit", "rules"];
+
+/// The public repo for this report, or None: the report must ask for it
+/// (`context.report.public == true`) AND `context.env.app` must have a repo in
+/// `BUG_PUBLIC_REPOS`. Asking for one where no repo is mapped does nothing.
+fn public_repo_for<'a>(repos: &'a HashMap<String, String>, context: &Value) -> Option<&'a str> {
+    if context.pointer("/report/public").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let app = context.pointer("/env/app").and_then(Value::as_str)?;
+    repos.get(app).map(String::as_str)
+}
+
+/// The public issue's title: the note's first line, with no reporter name.
+fn build_public_title(note: &str, is_feature: bool) -> String {
+    let prefix = if is_feature { "Feature" } else { "Bug" };
+    format!(
+        "{prefix}: {}",
+        truncate(note.lines().next().unwrap_or(note).trim(), 80)
+    )
+}
+
+/// The public issue's body: the note, a short env table, and the board section
+/// (deal, auction, cards, calls). Built only from those parts, so there is no
+/// reporter banner, no email, no screenshot, no page address and no link to the
+/// private bundle or issue.
+fn build_public_issue_body(note: &str, env: &Value, board: &Value, cards: &Value) -> String {
+    let mut out = String::new();
+    out.push_str(note);
+    out.push_str("\n\n---\n\n| Field | Value |\n|---|---|\n");
+    for (k, v) in env_rows(env) {
+        if PUBLIC_ENV_KEYS.contains(&k.as_str()) {
+            out.push_str(&format!("| {k} | {v} |\n"));
+        }
+    }
+    out.push_str(&build_board_section(board, cards));
+    out.push_str(
+        "\n_Filed from the in-app bug-report beetle. The reporter's name, email and screenshot are kept private._",
+    );
+    out
+}
+
+/// File the public issue. Fails soft: any error is logged and becomes None, so
+/// the report (already filed privately) is never failed by its public copy.
+#[allow(clippy::too_many_arguments)]
+async fn file_public_issue(
+    client: &Client,
+    api_base: &str,
+    repo: &str,
+    token: &str,
+    note: &str,
+    env: &Value,
+    board: &Value,
+    cards: &Value,
+    is_feature: bool,
+) -> Option<IssueResponse> {
+    let title = build_public_title(note, is_feature);
+    let body = build_public_issue_body(note, env, board, cards);
+    let mut labels = build_labels(env, is_feature);
+    labels.retain(|l| !l.starts_with("phase:"));
+    let filing = create_issue(client, api_base, repo, token, &title, &body, labels);
+    match tokio::time::timeout(std::time::Duration::from_secs(8), filing).await {
+        Ok(Ok(issue)) => Some(issue),
+        Ok(Err((status, msg))) => {
+            tracing::error!(event = "beetle_public_issue_failed", repo = %repo, status = %status, "{msg}");
+            None
+        }
+        Err(_) => {
+            tracing::error!(event = "beetle_public_issue_failed", repo = %repo, "timed out");
+            None
+        }
+    }
 }
 
 // ── body / title / labels ────────────────────────────────────────────────────
@@ -1138,5 +1247,109 @@ mod tests {
         // Unknown field rendered via catch-all; raw `ua` deliberately omitted.
         assert!(has("somethingNew", "future"));
         assert!(!rows.iter().any(|(k, _)| k == "ua"));
+    }
+
+    // ── the public issue ──
+
+    fn repos() -> HashMap<String, String> {
+        crate::config::parse_public_repos("auction-explorer=bridge-craftwork/rusty-bidding-bot")
+    }
+
+    #[test]
+    fn public_issue_only_when_asked_and_mapped() {
+        let r = repos();
+        let ask = json!({ "env": { "app": "auction-explorer" }, "report": { "public": true } });
+        assert_eq!(
+            public_repo_for(&r, &ask),
+            Some("bridge-craftwork/rusty-bidding-bot")
+        );
+        // The opt-out is honoured.
+        let no = json!({ "env": { "app": "auction-explorer" }, "report": { "public": false } });
+        assert_eq!(public_repo_for(&r, &no), None);
+        let absent = json!({ "env": { "app": "auction-explorer" } });
+        assert_eq!(public_repo_for(&r, &absent), None);
+        // Not a boolean true: refused.
+        let s = json!({ "env": { "app": "auction-explorer" }, "report": { "public": "true" } });
+        assert_eq!(public_repo_for(&r, &s), None);
+        // An app with no public repo gets none, whatever the client asks.
+        let other = json!({ "env": { "app": "a1" }, "report": { "public": true } });
+        assert_eq!(public_repo_for(&r, &other), None);
+        assert_eq!(public_repo_for(&HashMap::new(), &ask), None);
+    }
+
+    #[test]
+    fn public_body_has_no_name_email_screenshot_or_private_link() {
+        let env = json!({
+            "app": "auction-explorer", "engine": "rusty", "page": "explorer", "version": "0.28.0",
+            "commit": "26e8c69", "rules": 48,
+            "route": "/explorer.html?ns=upload%3AMine&auction=1N", "browser": "Chrome 140",
+            "language": "en-US", "timestamp": "2026-12-17T12:00:00Z", "viewport": { "w": 1, "h": 2 }
+        });
+        let board = json!({
+            "deal": "N:AK52.KJ7.Q94.K83 QJ3.Q95.KJ3.QJ74 T64.AT832.A2.T62 987.64.T8765.A95",
+            "dealer": "N", "vulnerable": "None", "scoring": "MP", "source": "Stayman", "board": 3,
+            "auction": "1NT Pass 2C Pass", "contract": "4SX", "declarer": "S",
+            "calls": [{ "index": 0, "seat": "N", "call": "1NT", "by": "engine", "meaning": "15-17", "rule": "notrump-base rules/notrump/one-nt.bid:125", "alert": null }]
+        });
+        let cards = json!({ "ns": { "name": "21GF-DEFAULT", "kind": "stock" }, "ew": { "name": "21GF-GIB", "kind": "stock" } });
+        let body = build_public_issue_body("2C looks wrong", &env, &board, &cards);
+        assert!(body.starts_with("2C looks wrong"));
+        assert!(body.contains("1NT Pass 2C Pass"));
+        assert!(body.contains("N:AK52.KJ7.Q94.K83"));
+        assert!(body.contains("NS = 21GF-DEFAULT"));
+        assert!(body.contains("| app | auction-explorer |"));
+        // Nothing about the reporter, their machine or the private bundle.
+        for banned in [
+            "Reported by",
+            "Anonymous",
+            "@",
+            "screenshot.jpg",
+            "![",
+            "bridge-classroom-bug-artifacts",
+            "Bundle",
+            "route",
+            "browser",
+            "language",
+            "timestamp",
+            "viewport",
+            "upload%3A",
+        ] {
+            assert!(
+                !body.contains(banned),
+                "public body contains {banned:?}: {body}"
+            );
+        }
+        // The title carries no name either.
+        assert_eq!(build_public_title("Hello\nsecond", false), "Bug: Hello");
+        assert_eq!(build_public_title("Idea", true), "Feature: Idea");
+    }
+
+    #[test]
+    fn public_labels_keep_kind_and_app_but_not_phase() {
+        let env = json!({ "app": "auction-explorer", "engine": "rusty", "phase": "bidding" });
+        let mut labels = build_labels(&env, false);
+        labels.retain(|l| !l.starts_with("phase:"));
+        assert_eq!(
+            labels,
+            vec!["bug-report", "app:auction-explorer", "engine:rusty"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_public_issue_is_none_not_an_error() {
+        // Nothing listens on port 1: the request fails; the report must not.
+        let issue = file_public_issue(
+            &Client::new(),
+            "http://127.0.0.1:1",
+            "bridge-craftwork/rusty-bidding-bot",
+            "not-a-token",
+            "a note",
+            &json!({ "app": "auction-explorer" }),
+            &Value::Null,
+            &Value::Null,
+            false,
+        )
+        .await;
+        assert!(issue.is_none());
     }
 }
