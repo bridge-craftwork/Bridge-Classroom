@@ -638,3 +638,14 @@ export function useMyComposable() {
   byte-for-byte drop-in — strain order is **NT-first** `[NT,S,H,D,C]`, parsed by
   `ddTrickAt`/`buildDdRows`. DD is best-effort: `null` on any failure, never
   load-bearing.
+
+## Roadmap
+
+The roadmap for the teacher classroom and the move to bridge-components is
+`~/Library/Mobile Documents/com~apple~CloudDocs/Claude Roadmaps/bridge-classroom/tasks.toml` (schema and rules: `~/Library/Mobile Documents/com~apple~CloudDocs/Claude Roadmaps/README.md`); your tasks
+there have owner `classroom`. Update it when a task starts, finishes, slips or blocks;
+add a line to `worklog.jsonl` beside it when something finishes; then run
+`~/bin/rusty-gantt`. Name PRs as `bc #N` (`bts #N`, `gallery #N` for the sibling
+repos). Questions and approvals for Rick go in `[[hold]]` entries. The Stop hook
+`~/bin/roadmap-check --hook` lists drift and blocks a stop once per new finding:
+fix what it lists before finishing.
