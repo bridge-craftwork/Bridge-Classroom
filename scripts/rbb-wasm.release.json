@@ -1,7 +1,7 @@
 {
   "repo": "bridge-craftwork/rusty-bidding-bot",
-  "tag": "v0.31.0",
+  "tag": "v0.31.1",
   "date": "2026-12-19",
   "asset": "rbb-wasm.tar.gz",
-  "sha256": "f0440e084cfe86f592e190d3a0cec1391c23c98aa39f33250bad561b997043fa"
+  "sha256": "7d00922f2375944bbf3d6008f90caad31d718c7d6d4d2b6f96fb2fe07e26eb5d"
 }
