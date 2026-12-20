@@ -247,11 +247,12 @@ import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } 
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
-import { consoleScene, scriptChange, tableName } from '../utils/consoleScene.js'
+import { consoleScene, notesSeating, scriptChange, tableName } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
 import { chatMessage } from '../utils/display.js'
 import { tallyPoll } from '@bridge-craftwork/bridge-components/core'
+import { rotateText } from '../utils/rotateText.js'
 import { boardNarrative, splitPbnBoards } from '../utils/pbnBoards.js'
 import { ANSWER_PREFIX, POLL_KEY, POLL_KINDS, RESULTS_KEY, classNames, makePoll, planBoard, pollAnswers, resultsFor } from '../utils/poll.js'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
@@ -537,8 +538,10 @@ const boardNotes = computed(() => {
   const d = deck.value
   const kept = loadedBoards.value
   if (!d.loaded || !kept || kept.boards.length !== d.total || (d.label && kept.label && d.label !== kept.label)) return []
-  return boardNarrative(kept.boards[d.board - 1] || '')
+  return boardNarrative(kept.boards[d.board - 1] || '').map((p) => rotateText(p, notesAt.value.rotation))
 })
+// The notes name seats, so they turn with the board (hot-seat seating).
+const notesAt = computed(() => notesSeating(lobby.value))
 
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
@@ -566,6 +569,7 @@ const scene = computed(() => consoleScene(lobby.value, {
   poll: poll.value ? { poll: poll.value, tally: pollTally.value, shown: pollShown.value } : null,
   chat: chatLines.value,
   notes: boardNotes.value,
+  notesTable: notesAt.value.name,
   chatOpen: chatOpen.value,
 }))
 const byName = (name) => (lobby.value?.tables || []).find((t) => tableName(t.table_id) === name) || null
@@ -611,6 +615,8 @@ function onDeskEvent(ev) {
       relay.set('all', 'script.must', ch.must)
       return
     }
+    case 'seat-hot':
+      return console_.setSeatHot(ev.value)
     case 'cards-show':
       return relay.set('all', 'cards.show', ev.value === 'all' ? 'all' : null)
     case 'play-see':

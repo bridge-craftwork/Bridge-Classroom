@@ -1,6 +1,7 @@
 # Lesson boards at the class tables: the whole board, Baker Bridge, and seating
 
-Status: **proposal** (2026-12-16). Rick's requirements, from the session that
+Status: steps 1 and 2 live; step 3 (the hot seat) built 2026-12-20; step 4 (moving
+students by hand) next. Written 2026-12-16. Rick's requirements, from the session that
 added polls on the teacher's page.
 
 ## What Rick asked for
@@ -152,6 +153,21 @@ Lobby tab (the seat becomes a bot; the student waits in the lobby).
   become draggable (pointer events, both renderers); a drop emits
   `{ type: 'seatmove', from: { table, seat } | { lobby: sub }, to: { table, seat } | { lobby: true } }`.
 - **Console**: turns a drop into `assign_seat` / `boot`.
+
+## Step 3 as built (2026-12-20)
+
+- The service's message is `{t:"seat_hot", seat}`; the lobby frame carries
+  `seat_hot`, and each table's `rotation` and `hot_seat`.
+- Class sessions start on **Auto**. Auto turns only boards that name a hand
+  (`[RotationBasis]`, `[Student]` or `[Declarer]`); with the dealer fallback a
+  lone student would deal every random board.
+- A board nobody has bid or played on turns again when someone sits down and
+  nobody holds the hot seat, and when the setting changes. Boards in progress
+  are left alone until the next one.
+- The narrative port (`src/utils/rotateText.js`) also swaps NS and EW, which
+  wrangler doesn't. The directives aren't turned: the console strips them.
+- When tables are turned differently, the notes use the first table's seats
+  and say so.
 
 ## Order of work
 
