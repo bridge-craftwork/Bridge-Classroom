@@ -447,7 +447,11 @@ table, what Rusty would call for their seat (no rule for their hand = nothing ma
   published rules ([rbbPack.js](src/workers/rbbPack.js): `manifest.json`, then
   `pack.json`, from bridge-common-conventions' published snapshot, with the hash
   checked) and hands them to the engine, so a rule change needs no new build
-  here. When the fetch fails, or the rules are in a rule language the engine does
+  here. `pack.json` is downloaded only when the manifest's rules number is above the
+  engine's own. After 2 seconds the table stops waiting and bids with the built-in
+  rules; when the newer ones arrive, the next board uses them (a board never changes
+  rules partway). Loading starts when the table opens (`warmRusty`), not at the first
+  deal. When the fetch fails, or the rules are in a rule language the engine does
   not read, the engine bids with the rules built into it. `client.info()` says
   which (`rules_number`, `rules_source`); Table settings → Bot versions and the
   card editor's practice report show the rules number, and each board's record

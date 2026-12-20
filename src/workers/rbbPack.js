@@ -23,16 +23,24 @@ async function get(fetchFn, url, init) {
 }
 
 /**
- * Fetch the published snapshot.
+ * Fetch the published snapshot, if it is one the engine needs.
+ * `have` is what the engine carries: { rules_number, language }. Resolves null,
+ * without downloading pack.json, when the published rules are no newer than
+ * those, or are in a rule language the engine does not read.
  * Resolves { text, rules_number, source_commit, language }: pack.json as its
  * text (what the engine's `pack` field takes) and what the manifest says of
  * it. Rejects when either file can't be had or the snapshot's hash is not the
  * manifest's after one fresh try.
  */
-export async function fetchPublishedPack({ fetchFn = globalThis.fetch, base = PACK_BASE, subtle = globalThis.crypto?.subtle } = {}) {
+export async function fetchPublishedPack({ fetchFn = globalThis.fetch, base = PACK_BASE, subtle = globalThis.crypto?.subtle, have = {} } = {}) {
   let last = null
   for (const cache of ['no-cache', 'reload']) {
     const manifest = await (await get(fetchFn, `${base}manifest.json`, { cache })).json()
+    if (have.rules_number != null && manifest.rules_number != null && manifest.rules_number <= have.rules_number) return null
+    if (have.language != null && manifest.rule_language_version > have.language) {
+      console.info(`[rusty] the published rules are in rule language ${manifest.rule_language_version}; this engine reads ${have.language}: bidding with its built-in rules`)
+      return null
+    }
     const text = await (await get(fetchFn, `${base}pack.json?n=${manifest.rules_number}`, { cache })).text()
     if (manifest.pack_sha256 && subtle && (await sha256Hex(text, subtle)) !== manifest.pack_sha256) {
       last = new Error(`pack.json is not the snapshot manifest.json names (rules number ${manifest.rules_number})`)
