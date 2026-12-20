@@ -155,7 +155,7 @@
           <template v-if="isHuman(menuTable, menu.seat)">
             <div class="tc-menu-title">{{ tableName(menuTable.table_id) }} · {{ menu.seat }} — {{ menuTable.seats[menu.seat].name }}</div>
             <button class="tc-btn tc-btn-small" @click="doBoot(menuTable.table_id, menu.seat)">Boot to the lobby</button>
-            <p class="tc-menu-hint">Booted players keep watching; seat them again from here. (Moving a player = boot, then seat.)</p>
+            <p class="tc-menu-hint">A bot takes the seat, and they wait in the lobby. To move someone, drag their name to another seat.</p>
           </template>
           <template v-else>
             <div class="tc-menu-title">{{ tableName(menuTable.table_id) }} · {{ menu.seat }} (bot)</div>
@@ -629,6 +629,9 @@ function onDeskEvent(ev) {
     case 'seat':
       if (t) menu.value = { tableId: t.table_id, seat: ev.seat }
       return
+    // a student dragged to another seat, another table or the lobby, or from the lobby to a seat
+    case 'seatmove':
+      return moveStudent(ev)
     // the teacher plays for the seat on turn (the service checks it's legal)
     case 'card':
       if (t && t.phase === 'play' && t.next_to_act && (!ev.seat || ev.seat === t.next_to_act)) console_.playFor(t.table_id, ev.card)
@@ -734,6 +737,16 @@ function doBoot(tableId, seat) {
 function doAssign(tableId, seat, sub) {
   console_.assignSeat(tableId, seat, sub)
   menu.value = null
+}
+
+function moveStudent({ from, to }) {
+  const src = from.table ? byName(from.table) : null
+  const dst = to.table ? byName(to.table) : null
+  menu.value = null
+  if (to.lobby) return src && console_.boot(src.table_id, from.seat)
+  if (!dst) return
+  if (from.lobby) return console_.assignSeat(dst.table_id, to.seat, from.lobby)
+  if (src) console_.moveSeat({ tableId: src.table_id, seat: from.seat }, { tableId: dst.table_id, seat: to.seat })
 }
 
 function watchTable(tableId) {

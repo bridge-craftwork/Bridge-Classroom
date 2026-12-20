@@ -1,7 +1,7 @@
 # Lesson boards at the class tables: the whole board, Baker Bridge, and seating
 
-Status: steps 1 and 2 live; step 3 (the hot seat) built 2026-12-20; step 4 (moving
-students by hand) next. Written 2026-12-16. Rick's requirements, from the session that
+Status: steps 1 and 2 live; step 3 (the hot seat) and step 4
+(moving students by hand) built 2026-12-20. Written 2026-12-16. Rick's requirements, from the session that
 added polls on the teacher's page.
 
 ## What Rick asked for
@@ -168,6 +168,17 @@ Lobby tab (the seat becomes a bot; the student waits in the lobby).
   wrangler doesn't. The directives aren't turned: the console strips them.
 - When tables are turned differently, the notes use the first table's seats
   and say so.
+
+## Step 4 as built (2026-12-20)
+
+- `assign_seat` takes `from_table` + `from` (a person at another table) and
+  `sub` (someone in the lobby). A bot takes the seat a person leaves; dropping
+  one person on another makes them change places, at the same table or not.
+  Someone from the lobby dropped on a person sends that person to the lobby.
+- Anywhere on the console's side panel counts as the lobby, and anywhere on a
+  tile counts as its nearest seat.
+- Taking someone out of their seat now leaves a bot there; it used to leave an
+  open chair, and the table waited on it.
 
 ## Order of work
 
