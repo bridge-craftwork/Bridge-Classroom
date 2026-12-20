@@ -46,6 +46,18 @@ describe('servedScene', () => {
     expect(servedScene(mine).panel.narrative).toBe('Your turn to play from North (dummy).')
     expect(servedHumanSeats(mine)).toEqual(['N'])
   })
+  it('someone who stepped away: their nameplate, a note for their table mates, and a bot to wait for', () => {
+    const away = { ...seats, N: { kind: 'human', name: 'Cal', connected: true, away: true } }
+    const s = servedScene({ ...base, seats: away, nextToAct: 'N' })
+    expect(s.names.N).toBe('Cal (away)')
+    expect(s.panel.notices).toEqual([{ text: '☕ Cal has stepped away. A bot is playing for them.' }])
+    expect(s.panel.narrative).toBe('Waiting for Cal’s bot to call…')
+    const has = (t) => servedScene(t).chrome.right.some((p) => p.id === 'away')
+    expect(has(base)).toBe(true)
+    expect(has({ ...base, yourSeat: null, yourSeats: [] })).toBe(false) // watching: no seat to keep
+    // your own absence isn't news to you
+    expect(servedScene({ ...base, seats: { ...seats, S: { ...seats.S, away: true } } }).panel.notices).toEqual([])
+  })
   it('claim: the panel, with a refusal and the most you could guarantee', () => {
     const t = { ...base, phase: 'play', auction: ['1C', '1S', '3C', 'P', '3NT', 'P', 'P', 'P'], hiddenSeats: ['E', 'W'], remainingTricks: 9, canClaim: true,
       claim: { open: true, checking: false, rejection: { additional: 9, message: 'East can still win a club.' }, limit: { claimable: 8, undecided: false } } }

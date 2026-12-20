@@ -481,7 +481,7 @@ export function useServerEngine() {
     for (const s of SEAT_ORDER) {
       const occ = seats.value[s]
       if (occ && occ.kind === 'human') {
-        out[s] = { name: occ.name || 'Player', connected: occ.connected !== false }
+        out[s] = { name: (occ.name || 'Player') + (occ.away ? ' (away)' : ''), connected: occ.connected !== false }
       } else if (occ && occ.kind === 'reserved') {
         // Held for an invited friend until they join (Phase 4).
         out[s] = { name: occ.name || 'Invited', reserved: true }

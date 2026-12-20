@@ -69,8 +69,8 @@
       </div>
       <!-- the controls, labelled the way Zoom labels them -->
       <div v-if="video.phase === 'on' && video.away" class="cv-away">
-        <p>You’ve stepped away: your camera, microphone and speakers are off, and the class sees “Your teacher will be right back”.</p>
-        <button class="cv-big" title="Turn your camera and microphone back on" @click="stepAway(false)">I’m back</button>
+        <p>You’ve stepped away: your camera, microphone and speakers are off{{ role === 'teacher' ? ', and the class sees “Your teacher will be right back”' : '' }}.</p>
+        <button class="cv-big" title="Turn your camera and microphone back on" @click="away(false)">I’m back</button>
       </div>
       <div v-else-if="video.phase === 'on'" class="cv-controls">
         <button :class="{ off: !video.micOn }" :title="video.micOn ? 'Mute your microphone' : video.audio.joined ? 'Unmute your microphone' : 'Join the audio with your microphone'" @click="toggle('mic')">
@@ -85,7 +85,7 @@
         <button v-if="role === 'teacher'" :class="{ on: video.share.sending }" :title="video.share.sending ? 'Stop sharing' : 'Share a window with the class'" @click="toggle('share')">
           <span>🖥</span>{{ video.share.sending ? 'Stop share' : 'Share' }}
         </button>
-        <button v-if="role === 'teacher'" title="Turn off your camera, microphone and speakers for a moment (to check another Zoom meeting, say); the class sees “Your teacher will be right back”" @click="stepAway(true)">
+        <button :title="role === 'teacher' ? 'Turn off your camera, microphone and speakers for a moment (to check another Zoom meeting, say); the class sees “Your teacher will be right back”' : 'Turn off your camera, microphone and speakers for a moment; a bot plays your seat, and your table sees that you’re away'" @click="away(true)">
           <span>☕</span>Step away
         </button>
       </div>
@@ -97,6 +97,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FloatingWindow from './FloatingWindow.vue'
 import { useClassVideo } from '../../composables/useClassVideo.js'
+import { useStepAway } from '../../composables/useStepAway.js'
 import { useDisplay } from '../../composables/useDisplay.js'
 import { AWAY_KEY } from '../../utils/display.js'
 
@@ -114,6 +115,9 @@ const props = defineProps({
 })
 
 const { video, join: joinVideo, leave, toggle, stepAway, muteAll, answerUnmute, register, setBackground, preload } = useClassVideo()
+
+// A student's seat goes to a bot as well.
+const away = props.role === 'student' ? useStepAway().stepAway : stepAway
 
 // Teacher: tell the class while they've stepped away (display relay key
 // `away`, see utils/display.js). The console is the source of truth, so a

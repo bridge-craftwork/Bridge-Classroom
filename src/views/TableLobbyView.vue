@@ -10,6 +10,7 @@
       <!-- the teacher's poll, over the page or the table -->
       <PollCard />
       <TeacherAway />
+      <StudentAway />
       <RecordingNotice />
     </template>
 
@@ -189,6 +190,7 @@ import ServedTable from '../components/table/ServedTable.vue'
 import StageOverlay from '../components/stage/StageOverlay.vue'
 import PollCard from '../components/table/PollCard.vue'
 import TeacherAway from '../components/table/TeacherAway.vue'
+import StudentAway from '../components/table/StudentAway.vue'
 import RecordingNotice from '../components/table/RecordingNotice.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { useRememberedTables } from '../composables/useRememberedTables.js'

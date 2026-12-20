@@ -17,12 +17,12 @@ export function tableName(tableId) {
   return m ? `Table ${m[1]}` : String(tableId)
 }
 
-/** Seat → the player's name, or "Bot" (drawn as a BOT plate). */
+/** Seat → the player's name (☕ while they've stepped away), or "Bot" (drawn as a BOT plate). */
 function seatNames(t, alias) {
   const names = {}
   for (const s of SEATS) {
     const occ = t.seats?.[s]
-    names[s] = occ && occ.kind === 'human' ? (alias ? alias(occ.name) : occ.name) : 'Bot'
+    names[s] = occ && occ.kind === 'human' ? (occ.away ? '☕ ' : '') + (alias ? alias(occ.name) : occ.name) : 'Bot'
   }
   return names
 }
@@ -169,14 +169,16 @@ export function consoleScene(lobby, opts = {}) {
     lines: { wide: 2, standard: 2, tall: 2 }, // two lines: the bar no longer fits on one
   }
 
+  // each can be dragged to a seat (bridge-gallery's drag.js)
+  const person = (k, state) => ({ text: `${name(k.name)} — ${state}`, lobby: k.sub, name: name(k.name) })
   const lobbyLines = [
-    ...waiting.map((k) => `${name(k.name)} — waiting`),
-    ...parked.map((k) => `${name(k.name)} — parked at ${tableName(k.table_id)}`),
+    ...waiting.map((k) => person(k, 'waiting')),
+    ...parked.map((k) => person(k, 'out of their seat')),
   ]
   const tabs = [
     {
       id: 'lobby', label: 'Lobby', count: waiting.length,
-      lines: lobbyLines.length ? lobbyLines : ['Nobody in the lobby.'],
+      lines: [...(lobbyLines.length ? lobbyLines : ['Nobody in the lobby.']), 'Drag a name to a seat, or a student here to take them out of their seat.'],
       buttons: [
         { id: 'seat-waiting', label: waiting.length ? `Seat waiting students (${waiting.length})` : 'Seat waiting students', style: waiting.length ? 'primary' : undefined },
         { id: 'wait-to-seat', label: settings.waitToSeat ? '☑ Wait to seat' : '☐ Wait to seat' },
@@ -250,6 +252,7 @@ export function consoleScene(lobby, opts = {}) {
     // every table plays the same board in lockstep; one off it is flagged
     board: tables[0]?.board,
     orientation: 'compass',
+    seating: true, // people can be dragged between seats and the lobby
     density: density === 'Summary' ? 'summary' : '4up',
     chrome,
     tables,

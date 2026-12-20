@@ -46,7 +46,7 @@ function resultFromTricks(contract, t) {
 function who(seat, t) {
   if (t.yourSeats.includes(seat)) return 'you'
   const occ = t.seats[seat]
-  if (occ?.kind === 'human') return occ.name || SEAT_NAME[seat]
+  if (occ?.kind === 'human') return (occ.name || SEAT_NAME[seat]) + (occ.away ? '’s bot' : '')
   return `${SEAT_NAME[seat]} (bot)`
 }
 
@@ -85,7 +85,7 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     if (!occ || occ.kind === 'bot') names[s] = 'Bot'
     else if (occ.kind === 'empty') names[s] = 'Open seat'
     else if (occ.kind === 'reserved') names[s] = `${occ.name || 'Invited'} (invited)`
-    else names[s] = (occ.name || 'Player') + (occ.connected === false ? ' (away)' : '')
+    else names[s] = (occ.name || 'Player') + (occ.connected === false || occ.away ? ' (away)' : '')
   }
 
   // ---- what the calls mean (bots' explanations), and yours against BBA
@@ -102,6 +102,10 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
   if (t.errorMessage) notices.push({ text: t.errorMessage, tone: 'error' })
   if (t.undoBy) notices.push({ text: `${t.undoBy} undid the last action.` })
   if (t.pausedLabel) notices.push({ text: t.pausedLabel, tone: 'warn' })
+  for (const s of SEATS) {
+    const occ = t.seats?.[s]
+    if (occ?.kind === 'human' && occ.away && !yourSeats.includes(s)) notices.push({ text: `☕ ${occ.name || SEAT_NAME[s]} has stepped away. A bot is playing for them.` })
+  }
   if (ui.info) notices.push({ text: ui.info.text })
   if (stage === 'review') {
     if (t.boardComplete?.passedOut) notices.push({ text: 'Passed out.', tone: 'ok' })
@@ -188,6 +192,7 @@ function chrome(t, role, stage) {
       : { t: 'button', text: '✋ Help!', id: 'help', style: 'help', title: 'Ask your teacher for help' })
   }
   if (t.canChat) right.push({ t: 'button', text: t.chatUnread ? `💬 Chat (${t.chatUnread})` : '💬 Chat', id: 'chat', style: t.chatUnread ? 'primary' : undefined, title: 'Write to your table' })
+  if ((t.yourSeats || []).length) right.push({ t: 'button', text: '☕ Step away', id: 'away', title: 'A bot plays for you until you’re back; your camera, microphone and speakers go off, and your table sees that you’re away' })
   right.push({ t: 'badge', text: connected ? 'CONNECTED' : (t.connectionLabel || 'Connecting…').toUpperCase(), tone: connected ? 'ok' : 'warn' })
   if (stage === 'play' && t.canClaim && !t.claim?.open && (t.yourSeats || []).length) {
     right.push({ t: 'button', text: 'Claim', id: 'claim', title: 'Claim the rest of the tricks' })

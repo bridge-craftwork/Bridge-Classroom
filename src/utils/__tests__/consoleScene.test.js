@@ -44,6 +44,12 @@ describe('consoleScene', () => {
     expect(consoleTable(lobby.tables[3])).toBeNull()
   })
 
+  it('marks a student who has stepped away', () => {
+    const t = lobbyTable(1)
+    t.seats.N.away = true
+    expect(consoleTable(t).names).toEqual({ N: '☕ Cal', E: 'Bot', S: 'Ana', W: 'Bot' })
+  })
+
   it('aliases names when asked', () => {
     const t = consoleTable(lobby.tables[0], { alias: (n) => `x${n}` })
     expect(t.names.N).toBe('xCal')
@@ -91,7 +97,11 @@ describe('consoleScene', () => {
     const scene = consoleScene(lobby, { density: 'summary' })
     const tab = scene.panel.tabs.find((t) => t.id === 'lobby')
     expect(tab.count).toBe(1)
-    expect(tab.lines).toEqual(['Ned — waiting', 'Ola — parked at Table 2'])
+    expect(tab.lines.slice(0, 2)).toEqual([
+      { text: 'Ned — waiting', lobby: 'a', name: 'Ned' },
+      { text: 'Ola — out of their seat', lobby: 'b', name: 'Ola' },
+    ])
+    expect(consoleScene(lobby, { deck: { loaded: false } }).seating).toBe(true)
     const seg = (act, sc = scene) => sc.chrome.right.find((p) => p.t === 'seg' && p.act === act)
     expect(seg('desklayout').active).toBe('Summary')
     expect(seg('deskmode')).toMatchObject({ items: ['Present', 'Tables'], active: 'Tables' })

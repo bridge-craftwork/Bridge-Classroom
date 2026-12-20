@@ -25,7 +25,7 @@ const video = reactive({
   share: { viewing: false, by: '', sending: false },
   audio: { joined: false, muted: true },
   background: savedBackground(), // null | 'blur' | data: URL
-  away: false, // the teacher has stepped away (camera, mic and speakers off)
+  away: false, // this person has stepped away (camera, mic and speakers off)
   askUnmute: false, // student: the teacher asked them to unmute
 })
 
@@ -125,7 +125,7 @@ async function toggle(kind) {
 // What was on before stepping away, restored on coming back.
 let beforeAway = null
 
-/** Teacher: step away (camera, microphone and speakers off) or come back. */
+/** Step away (camera, microphone and speakers off) or come back. A student's goes through useStepAway, which also has a bot play their seat. */
 async function stepAway(on) {
   video.error = ''
   if (!impl || !!on === video.away) return

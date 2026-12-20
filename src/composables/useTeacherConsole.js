@@ -179,14 +179,22 @@ function claimRuling(tableId, seat, tricks, playsSeen) {
   return socket.send({ t: 'claim_ruling', table: tableId, seat, tricks, plays_seen: playsSeen })
 }
 
-// Seat a known participant (seated elsewhere or kibitzing) at table/seat.
+// Seat someone from the lobby (`sub`, from the lobby frame) at table/seat.
+// Whoever held the seat goes to the lobby.
 function assignSeat(tableId, seat, sub) {
   return socket.send({ t: 'assign_seat', table: tableId, seat, sub })
 }
 
-// Vacate a seat (the seat becomes a bot; a live human keeps kibitzing).
+// Move a seated person to another seat, at the same table or another one. A bot
+// takes the seat they leave; if someone holds the new seat, they change places.
+function moveSeat(from, to) {
+  return socket.send({ t: 'assign_seat', from_table: from.tableId, from: from.seat, table: to.tableId, seat: to.seat })
+}
+
+// Vacate a seat: a bot takes it (without `bot` the service leaves an open chair
+// and the table waits on it), and the person waits in the lobby, still watching.
 function boot(tableId, seat) {
-  return socket.send({ t: 'boot', table: tableId, seat })
+  return socket.send({ t: 'boot', table: tableId, seat, bot: true })
 }
 
 // Watch one table: the server replies with a see-all snapshot and streams
@@ -229,6 +237,7 @@ export function useTeacherConsole() {
     forceAdvance,
     claimRuling,
     assignSeat,
+    moveSeat,
     boot,
     kibitz,
     stopKibitz,

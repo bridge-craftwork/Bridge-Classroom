@@ -30,7 +30,7 @@ vi.mock('../../composables/useTeacherConsole.js', () => ({
     nextBoard: record('next'), prevBoard: record('prev'), seatStudents: record('seat'),
     setSeatPolicy: record('policy'), setBotMode: record('bots'), addTables: record('add'),
     kibitz: record('kibitz'), stopKibitz: () => {}, setWaitToSeat: record('wait'), pauseBots: record('pause'),
-    boot: record('boot'), assignSeat: record('assign'), claimRuling: record('claim'), loadBoards: record('load'),
+    boot: record('boot'), assignSeat: record('assign'), moveSeat: record('move'), claimRuling: record('claim'), loadBoards: record('load'),
   }),
 }))
 vi.mock('../../composables/useRemoteTable.js', () => ({
@@ -92,6 +92,22 @@ describe('teacher console desk', () => {
     const seatNed = w.findAll('.tc-seat-menu button').find((b) => b.text() === 'Seat Ned')
     await seatNed.trigger('click')
     expect(calls).toEqual([['next'], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    w.unmount()
+  }, 20_000)
+
+  it('a dragged student moves to a seat or the lobby', async () => {
+    const w = await mountConsole()
+    const drop = (from, to) => w.findComponent({ name: 'BridgeScene' }).vm.$emit('event', { type: 'seatmove', from, to })
+    const ana = { table: 'Table 1', seat: 'S' }
+    drop(ana, { table: 'Table 1', seat: 'E' })
+    drop(ana, { lobby: true })
+    drop({ lobby: 'k1' }, { table: 'Table 1', seat: 'W' })
+    drop(ana, { table: 'Table 9', seat: 'E' }) // gone meanwhile
+    expect(calls).toEqual([
+      ['move', { tableId: 'sess-t1', seat: 'S' }, { tableId: 'sess-t1', seat: 'E' }],
+      ['boot', 'sess-t1', 'S'],
+      ['assign', 'sess-t1', 'W', 'k1'],
+    ])
     w.unmount()
   }, 20_000)
 
