@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildPlan } from '@bridge-craftwork/bridge-components/core'
-import { consoleScene, consoleTable, tableName, resultText } from '../consoleScene.js'
+import { consoleScene, consoleTable, tableName, resultText, notesSeating } from '../consoleScene.js'
 
 const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
 const human = (name) => ({ kind: 'human', name, connected: true })
@@ -73,6 +73,20 @@ describe('consoleScene', () => {
     expect(buildPlan(consoleScene(lobby, { deck, notes: ['x'] }), { layout: 'wide' }).panel).toBeTruthy()
   })
 
+  it('the hot seat’s choices, once the service can turn boards', () => {
+    const heads = (settings) => consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 }, settings }).panel.tabs.find((t) => t.id === 'source').groups
+    expect(heads({}).map((g) => g.act)).toEqual(['script-auction', 'script-play'])
+    const hot = heads({ seatHot: 'EW' })[2]
+    expect(hot.act).toBe('seat-hot')
+    expect(hot.options.filter((o) => o.on).map((o) => o.value)).toEqual(['EW'])
+    expect(hot.options.map((o) => o.value)).toEqual(['auto', 'as-dealt', 'NS', 'EW', 'N', 'E', 'S', 'W'])
+  })
+  it('the notes follow the first table’s turn, named only when the tables differ', () => {
+    const at = (...r) => ({ tables: r.map((rotation, i) => ({ table_id: `s-t${i + 1}`, rotation })) })
+    expect(notesSeating(null)).toEqual({ rotation: 0, name: null })
+    expect(notesSeating(at(3, 3))).toEqual({ rotation: 3, name: null })
+    expect(notesSeating(at(3, 1))).toEqual({ rotation: 3, name: 'Table 1' })
+  })
   it('puts the lobby in the panel and the switch in the bar', () => {
     const scene = consoleScene(lobby, { density: 'summary' })
     const tab = scene.panel.tabs.find((t) => t.id === 'lobby')

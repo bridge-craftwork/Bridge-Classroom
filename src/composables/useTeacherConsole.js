@@ -46,6 +46,8 @@ const settings = computed(() => {
     waitToSeat: !!l?.wait_to_seat,
     boardMode: l?.board_mode || 'bid-and-play',
     fileLead: !!l?.file_lead,
+    // where the lesson's hand goes; null from a service that can't turn boards
+    seatHot: l?.seat_hot || null,
   }
 })
 // The table the console is currently kibitzing (table_id or null).
@@ -144,6 +146,12 @@ function setBoardMode(mode, lead) {
   if (typeof lead === 'boolean') msg.lead = lead
   return socket.send(msg)
 }
+// Where each board's hot seat (the lesson's hand) goes: 'as-dealt' | 'auto' |
+// 'N' | 'E' | 'S' | 'W' | 'NS' | 'EW'. Tables nobody has bid or played at turn
+// now; the others from their next board.
+function setSeatHot(seat) {
+  return socket.send({ t: 'seat_hot', seat })
+}
 // Make the call or play the card for the seat on turn at a table: a bot that
 // strays from the lesson (pause the bots, play it, resume), or an absent player.
 function bidFor(tableId, call) {
@@ -214,6 +222,7 @@ export function useTeacherConsole() {
     setSeatPolicy,
     setBotMode,
     setBoardMode,
+    setSeatHot,
     pauseBots,
     bidFor,
     playFor,

@@ -111,12 +111,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.ipad       true while a presenter other than this console is connected
  * @param opts.video      'off' | 'joining' | 'on' — this console's class video (Screen needs it)
  * @param opts.alias      name → display name (recording-safe aliases), or null
- * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat, boardMode, fileLead, must, showAll,
+ * @param opts.settings   { seatPolicy, botMode, botsPaused, waitToSeat, boardMode, fileLead, seatHot, must, showAll,
  *                          hideAuction, hideLastTrick, claimOff, undoOff }
  * @param opts.help       [{ tableId, seat, name }] — students who asked for help, oldest first
  * @param opts.poll       { poll, tally, shown } — the poll that's open (utils/poll.js), or null
  * @param opts.chat       ['Table 2 · Ana: …', …] — the latest chat, oldest first
- * @param opts.notes      the current board's narrative from the file, as paragraphs (or none)
+ * @param opts.notes      the current board's narrative, turned with the board, as paragraphs (or none)
+ * @param opts.notesTable the table whose seats the notes use, when tables are turned differently
  * @param opts.teacher    the teacher's first name, for the bar's title ("Rick’s class")
  */
 export function consoleScene(lobby, opts = {}) {
@@ -198,10 +199,11 @@ export function consoleScene(lobby, opts = {}) {
         : ['Load a deal source to deal onto every table.'],
       buttons: [{ id: 'change-source', label: deck.loaded ? 'Change…' : 'Load…', style: deck.loaded ? undefined : 'primary' }],
       // The board script: how each board's auction and play run, from the file.
-      groups: scriptGroups(settings),
+      groups: [...scriptGroups(settings), ...hotSeatGroup(settings)],
     },
     // The file's narrative for the board on the tables (the teacher's notes; students don't see it)
-    ...(opts.notes?.length ? [{ id: 'notes', label: 'Notes', title: `Board ${deck.board}: the lesson`, lines: opts.notes }] : []),
+    ...(opts.notes?.length ? [{ id: 'notes', label: 'Notes', title: `Board ${deck.board}: the lesson`,
+      lines: opts.notesTable ? [`The board is turned differently at other tables. These notes use ${opts.notesTable}’s seats.`, ...opts.notes] : opts.notes }] : []),
     {
       id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
       act: 'seatpolicy',
@@ -285,6 +287,38 @@ function scriptGroups(settings) {
         opt('No play: stop at the contract', 'none', play),
       ] },
   ]
+}
+
+/** Who gets the lesson's hand (the service turns each board to suit). */
+function hotSeatGroup(settings) {
+  if (!settings.seatHot) return []
+  return [{
+    head: 'The hot seat goes to', act: 'seat-hot',
+    note: 'The hot seat is the hand the lesson is about. The board turns so that hand lands there.',
+    options: SEAT_HOT.map(([value, label]) => ({ label, value, on: settings.seatHot === value })),
+  }]
+}
+const SEAT_HOT = [
+  ['auto', 'Auto: the people at each table, in turn'],
+  ['as-dealt', 'As dealt: don’t turn the boards'],
+  ['NS', 'N and S, in turn'],
+  ['EW', 'E and W, in turn'],
+  ['N', 'North'],
+  ['E', 'East'],
+  ['S', 'South'],
+  ['W', 'West'],
+]
+
+/**
+ * The turn the Notes tab should use: the first table's. `name` (that table's)
+ * only when the tables are turned differently.
+ */
+export function notesSeating(lobby) {
+  const tables = lobby?.tables || []
+  const t = tables[0]
+  const rotation = t?.rotation || 0
+  const differ = tables.some((x) => (x.rotation || 0) !== rotation)
+  return { rotation, name: differ ? tableName(t.table_id) : null }
 }
 
 /**
