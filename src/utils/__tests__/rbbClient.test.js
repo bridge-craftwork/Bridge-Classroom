@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   createRbbClient, handToRbb, vulToRbb, cardNameFromHeader, cardsFromPbnHeader, cardSpecFor,
-  normalizeCall, stepToMeaning, meaningsFromSteps, meaningsFromNotes, NO_MEANING, suitWordsToSymbols,
+  normalizeCall, stepToMeaning, meaningsFromSteps, meaningsFromNotes, NO_MEANING, suitWordsToSymbols, rustyRules,
 } from '../rbbClient.js'
 import { createRbbDispatcher } from '../../workers/rbbDispatch.js'
 
@@ -92,6 +92,40 @@ describe('rbbClient — the worker client', () => {
     const p = client.auction({})
     worker.onerror({ message: 'boom' })
     await expect(p).rejects.toThrow('Rusty worker failed: boom')
+  })
+})
+
+describe('rbbClient — rules that arrive late', () => {
+  it('drops its engines and info, so the next board gets the new rules', async () => {
+    let worker
+    let rules = 20
+    let made = 0
+    const answer = {
+      info: () => ({ ok: true, api: 1, rules_number: rules, rules_source: rules > 20 ? 'published' : 'built-in' }),
+      createEngine: () => ({ ok: true, engine: ++made }),
+      auction: () => ({ ok: true }),
+    }
+    const log = []
+    const client = createRbbClient({
+      createWorker: () => (worker = {
+        postMessage(m) { if (m.fn) { log.push(m); Promise.resolve().then(() => worker.onmessage({ data: { id: m.id, result: answer[m.fn]() } })) } },
+        terminate() {},
+      }),
+      base: 'http://x/',
+    })
+    const cards = { ns: 'a', ew: 'a' }
+    await client.info()
+    expect(rustyRules.value).toMatchObject({ number: 20, source: 'built-in' })
+    await client.warm(cards)
+    await client.warm(cards) // already warm
+    expect(await client.engineFor(cards)).toBe(1)
+    expect(log.map((m) => m.fn)).toEqual(['info', 'createEngine', 'auction'])
+
+    rules = 21
+    worker.onmessage({ data: { event: 'rules' } })
+    expect((await client.info()).rules_number).toBe(21)
+    expect(rustyRules.value).toMatchObject({ number: 21, source: 'published' })
+    expect(await client.engineFor(cards)).toBe(2)
   })
 })
 

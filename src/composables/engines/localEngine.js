@@ -48,7 +48,7 @@
 import { ref, computed } from 'vue'
 import { LOCAL_CAPABILITIES, derivePhase, deriveWantsCall } from './tableEngine.js'
 import { fetchAuction as bbaFetchAuction } from '../../utils/bbaClient.js'
-import { getRbbClient, normalizeCall } from '../../utils/rbbClient.js'
+import { cardSpecFor, getRbbClient, normalizeCall } from '../../utils/rbbClient.js'
 import { isScenarioDefault, resolveSide } from '../../utils/tableCards.js'
 import { prepareRustyBoard, runRustyBots, rustyCallForSeat, logRustyFallback } from './rustyBidder.js'
 import { fetchDoubleDummy } from '../../utils/ddsClient.js'
@@ -77,6 +77,11 @@ function loadSelection() {
     }
   } catch { /* private mode etc. */ }
   return { items: [], options: {} }
+}
+
+// The PBS scenario file a deal-source item names for BBA, '' when it has none.
+function scenarioFileOf(r) {
+  return r && (r.kind === 'scenario' || r.kind === 'script') && r.repo !== 'baker' ? r.file : ''
 }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)) }
@@ -360,12 +365,38 @@ export function useLocalEngine(config = {}) {
         },
       })
       if (res.stop === 'human_to_call' && !isStale()) await ensureReference(dealRef)
+      // While the student thinks: if newer rules arrived during this board, get
+      // them ready for the next one (otherwise there is nothing to do).
+      if (!isStale()) rbb().warm?.(rustyBoard.cards)
     } catch (err) {
       if (isStale()) return
       dealError.value = 'Rusty error: ' + err.message
     } finally {
       if (!isStale()) auctionLoading.value = false
     }
+  }
+
+  // Get Rusty ready before the first board, for the cards that board will most
+  // likely have. Where they can't be told yet, only the engine and its rules
+  // are loaded.
+  async function warmRusty() {
+    if (embedded || normBidder(bidderSetting()) !== 'rusty') return
+    const client = rbb()
+    if (!client.warm) return
+    try {
+      const info = await client.info()
+      const items = selection.value?.items || []
+      const files = [...new Set(items.map(scenarioFileOf))]
+      if (files.length > 1) return
+      const choice = cardSetting()
+      const cards = isScenarioDefault(choice) ? null : await resolveBoardCards(choice, files[0] || '')
+      const names = cards ? cards.names : await rustyCardNames(files[0] || '')
+      const specOf = (side) => (cards?.rusty?.[side] && typeof cards.rusty[side] === 'object'
+        ? cards.rusty[side]
+        : cardSpecFor(names[side], info.stock_cards, config.fetchBbsa))
+      const [ns, ew] = await Promise.all([specOf('ns'), specOf('ew')])
+      await client.warm({ ns, ew })
+    } catch { /* the board that needs Rusty reports it */ }
   }
 
   // Rotate a deal 180°: N↔S, E↔W. The dealer moves with the seats. Vulnerability
@@ -670,7 +701,7 @@ export function useLocalEngine(config = {}) {
       if (!deals.length) return { ok: false, reason: 'drawn board could not be parsed' }
       const r = drawn.ref
       // a PBS scenario's file names its BBA scenario; Baker lessons have none
-      const scenarioFile = r && (r.kind === 'scenario' || r.kind === 'script') && r.repo !== 'baker' ? r.file : ''
+      const scenarioFile = scenarioFileOf(r)
       return { ok: true, deal: deals[0], scenarioFile, label: drawn.label || describeSelection(selection.value) || 'Deal' }
     },
 
@@ -717,6 +748,7 @@ export function useLocalEngine(config = {}) {
     toggleDivergedBid,
     resetAuction,
     applyBidderNow,
+    warmRusty,
     cardsPending,
     fallbackCalls,
     undo,

@@ -6,7 +6,10 @@
 //
 // Nothing is loaded until the first request: the worker, and in it the WASM
 // (~430 KB gzipped), start on the first Rusty table only. Engines are cached
-// per card pair (createEngine handles).
+// per card pair (createEngine handles). When newer rules arrive after the
+// engine has started with its own (rbbDispatch.js), the cached info and engines
+// are dropped, so the next board is bid with the new rules; a board in progress
+// holds its handle and keeps the old ones.
 //
 // Also here: the adapters between the app's shapes and the engine's —
 // hands as `S.H.D.C` strings, card names from PBN `% CC1/CC2` headers, and a
@@ -43,6 +46,11 @@ function defaultWorker() {
   return new Worker(new URL('../workers/rbbWorker.js', import.meta.url), { type: 'module' })
 }
 
+const WARM_UP = {
+  bots: ['N', 'E', 'S', 'W'], no_rule: 'stop', dealer: 'N', vul: 'None', scoring: 'MP',
+  hands: { N: 'AK52.KJ7.Q94.K83', E: 'QJ3.Q95.KJ3.QJ74', S: 'T64.AT832.A2.T62', W: '987.64.T8765.A95' },
+}
+
 // An engine response with ok:false → an Error carrying its diagnostics.
 export function diagnosticsError(res, what) {
   const diags = res?.diagnostics || []
@@ -58,6 +66,7 @@ export function diagnosticsError(res, what) {
  *   client.info()              info(), cached, with the rules being bid with
  *                              (rules_number, rules_source); rejects on an API mismatch
  *   client.engineFor(cards)    createEngine handle for {ns, ew} card specs, cached
+ *   client.warm(cards)         get that engine ready ahead of need; never rejects
  *   client.auction(request)    auction(); rejects with the diagnostics when !ok
  *   client.meaning(request)    meaning(); rejects with the diagnostics when !ok
  *   client.coverage(request)   coverage(); rejects with the diagnostics when !ok
@@ -70,6 +79,13 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
   const pending = new Map()
   let infoPromise = null
   const engines = new Map()
+  const warmed = new Set()
+
+  function forget() {
+    infoPromise = null
+    engines.clear()
+    warmed.clear()
+  }
 
   function failAll(message) {
     for (const { reject } of pending.values()) reject(new Error(message))
@@ -80,7 +96,12 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
     if (worker) return worker
     worker = createWorker()
     worker.onmessage = (e) => {
-      const { id, result, error } = e.data || {}
+      const { id, result, error, event } = e.data || {}
+      if (event === 'rules') {
+        forget()
+        info().catch(() => {}) // so rustyRules says which rules are in use
+        return
+      }
       const p = pending.get(id)
       if (!p) return
       pending.delete(id)
@@ -91,8 +112,7 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
       failAll(`Rusty worker failed: ${e?.message || 'unknown error'}`)
       try { worker.terminate() } catch { /* already gone */ }
       worker = null
-      infoPromise = null
-      engines.clear()
+      forget()
     }
     worker.postMessage({ base: base || defaultBase() })
     return worker
@@ -108,13 +128,15 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
   }
 
   function info() {
-    infoPromise ??= call('info').then((r) => {
+    if (infoPromise) return infoPromise
+    const p = call('info').then((r) => {
       if (r.api !== RBB_API) throw new Error(`Rusty: engine API ${r.api}, this app speaks ${RBB_API}`)
-      rustyRules.value = { number: r.rules_number ?? null, source: r.rules_source ?? 'built-in', commit: r.rules_commit ?? null }
+      if (infoPromise === p) rustyRules.value = { number: r.rules_number ?? null, source: r.rules_source ?? 'built-in', commit: r.rules_commit ?? null }
       return r
     })
-    infoPromise.catch(() => { infoPromise = null })
-    return infoPromise
+    infoPromise = p
+    p.catch(() => { if (infoPromise === p) infoPromise = null })
+    return p
   }
 
   function engineFor(cards) {
@@ -124,10 +146,23 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
         if (!r.ok || r.engine == null) throw diagnosticsError(r, 'Rusty could not load the cards')
         return r.engine
       })
-      p.catch(() => engines.delete(key))
+      p.catch(() => { if (engines.get(key) === p) engines.delete(key) })
       engines.set(key, p)
     }
     return engines.get(key)
+  }
+
+  // An engine reads most of its rules on its first auction (about half a
+  // second), so a warm-up bids one throwaway deal.
+  async function warm(cards) {
+    const key = JSON.stringify(cards)
+    if (warmed.has(key)) return
+    warmed.add(key)
+    try {
+      await call('auction', { ...WARM_UP, engine: await engineFor(cards) })
+    } catch {
+      warmed.delete(key) // whoever needs the engine reports why
+    }
   }
 
   async function checked(fn, request) {
@@ -140,6 +175,7 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
     call,
     info,
     engineFor,
+    warm,
     auction: (request) => checked('auction', request),
     meaning: (request) => checked('meaning', request),
     coverage: (request) => checked('coverage', request),
@@ -148,8 +184,7 @@ export function createRbbClient({ createWorker = defaultWorker, base = null } = 
       failAll('Rusty worker terminated')
       if (worker) worker.terminate()
       worker = null
-      infoPromise = null
-      engines.clear()
+      forget()
     },
   }
 }

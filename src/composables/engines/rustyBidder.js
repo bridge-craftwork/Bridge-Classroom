@@ -21,17 +21,25 @@ export const RUSTY_SCORING = 'MP' // as bbaClient.fetchAuction (BBA is always as
  *              { json }; a side given here is used as-is, its name a label
  */
 export async function prepareRustyBoard({ client, deal, humanSeats, cardNames, cardSpecs = null, fetchBbsa }) {
-  const info = await client.info()
+  let info = await client.info()
   const specOf = (side) => (cardSpecs?.[side] && typeof cardSpecs[side] === 'object'
     ? cardSpecs[side]
     : cardSpecFor(cardNames[side], info.stock_cards, fetchBbsa))
   const [ns, ew] = await Promise.all([specOf('ns'), specOf('ew')])
-  const engine = await client.engineFor({ ns, ew })
+  const cards = { ns, ew }
+  let engine = await client.engineFor(cards)
+  // Newer rules may have arrived in between: name the ones the engine has.
+  const now = await client.info()
+  if (now.rules_number !== info.rules_number) {
+    info = now
+    engine = await client.engineFor(cards)
+  }
   const bots = SEATS.filter((s) => !humanSeats.includes(s))
   const hands = {}
   for (const s of bots) hands[s] = handToRbb(deal.hands[s])
   return {
     engine,
+    cards,
     rulesId: info.rules_id,
     rulesNumber: info.rules_number ?? null,
     rulesSource: info.rules_source ?? null,

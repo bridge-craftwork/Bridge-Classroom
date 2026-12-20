@@ -1214,7 +1214,9 @@ const engine = useLocalEngine({
 // looks at Table settings, so waiting for the next board made the choice seem
 // ignored (bug-report 2026-10-05). After your first call, the board keeps its
 // bidder: re-bidding would throw away your calls.
-watch(effectiveBidder, () => { engine.applyBidderNow() })
+watch(effectiveBidder, async () => {
+  if (!(await engine.applyBidderNow()) && !props.server) engine.warmRusty()
+})
 watch(() => JSON.stringify(tableCards.value), () => { engine.applyBidderNow() })
 watch(showTableSettings, (open) => { if (open && !EMBEDDED) loadCardLists() })
 watch([showTableSettings, () => tableCards.value.ns, () => tableCards.value.ew], ([open]) => {
@@ -1990,6 +1992,7 @@ onMounted(async () => {
     await loadEmbeddedDeal()
     return
   }
+  if (!props.server) engine.warmRusty() // loads while the first board is being chosen or drawn
   // Non-embedded: the picker (in the sidebar) drives selection; the first board
   // is drawn when the student picks a source. Nothing to preload here.
 })

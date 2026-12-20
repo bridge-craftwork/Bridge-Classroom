@@ -22,6 +22,17 @@ beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('o
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('LocalEngine with the Rusty bidder', () => {
+  it('gets Rusty ready for the default cards before a board is dealt, and leaves a BBA table alone', async () => {
+    const { engine, rbbClient } = engineWith({ script: [], bbaLine: [] })
+    rbbClient.warm = vi.fn(async () => {})
+    await engine.warmRusty()
+    expect(rbbClient.warm).toHaveBeenCalledWith({ ns: '21GF-DEFAULT', ew: '21GF-DEFAULT' })
+    const bba = engineWith({ script: [], bbaLine: [], bidder: 'bba' })
+    bba.rbbClient.warm = vi.fn(async () => {})
+    await bba.engine.warmRusty()
+    expect(bba.rbbClient.warm).not.toHaveBeenCalled()
+  })
+
   it('bids the bot seats with Rusty up to the human, and takes Rusty as the reference', async () => {
     const { engine, fetchAuction, rbbClient } = engineWith({
       script: ['1NT', 'Pass', '2D'],

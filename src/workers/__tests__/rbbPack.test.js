@@ -47,6 +47,25 @@ describe('fetchPublishedPack', () => {
   })
 })
 
+describe('fetchPublishedPack, given what the engine carries', () => {
+  const ask = async (have, over) => {
+    const { fetchFn, asked } = server({ 'manifest.json': JSON.stringify(manifest(over)), 'pack.json': PACK })
+    const pack = await fetchPublishedPack({ fetchFn, base: 'https://x/', subtle: webcrypto.subtle, have })
+    return { pack, files: asked.length }
+  }
+  it('does not download rules the engine already has', async () => {
+    expect(await ask({ rules_number: 21, language: 2 })).toEqual({ pack: null, files: 1 })
+    expect(await ask({ rules_number: 22, language: 2 })).toEqual({ pack: null, files: 1 })
+  })
+  it('downloads newer ones, and any when the engine has no rules number', async () => {
+    expect((await ask({ rules_number: 20, language: 2 })).pack.rules_number).toBe(21)
+    expect((await ask({ rules_number: null, language: 2 })).pack.rules_number).toBe(21)
+  })
+  it('does not download rules in a language the engine does not read', async () => {
+    expect(await ask({ rules_number: 20, language: 1 })).toEqual({ pack: null, files: 1 })
+  })
+})
+
 // A stand-in for the engine's glue: records each request it is given.
 function fakeGlue({ language = 2, rules_id = '20-0123456789abcdef' } = {}) {
   const seen = []
@@ -100,5 +119,33 @@ describe('the dispatcher and the published rules', () => {
     const { glue } = fakeGlue({ rules_id: '0123456789abcdef', language: 1 })
     const dispatch = createRbbDispatcher(async () => glue)
     expect((await dispatch({ id: 1, fn: 'info' })).result).toMatchObject({ rules_number: null, rules_source: 'built-in' })
+  })
+
+  it('starts with the built-in rules when the snapshot is slow, and uses it once it is here', async () => {
+    const { glue, seen } = fakeGlue()
+    let arrive
+    let late = 0
+    const dispatch = createRbbDispatcher(async () => glue, () => new Promise((r) => { arrive = r }), { waitMs: 5, onLateRules: () => { late++ } })
+    expect((await dispatch({ id: 1, fn: 'info' })).result).toMatchObject({ rules_number: 20, rules_source: 'built-in' })
+    await dispatch({ id: 2, fn: 'createEngine', request: { cards: {} } })
+    expect(seen[0].request.pack).toBeUndefined()
+    expect(late).toBe(0)
+    arrive(published)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(late).toBe(1)
+    await dispatch({ id: 3, fn: 'createEngine', request: { cards: {} } })
+    expect(seen[1].request.pack).toBe(PACK)
+    expect((await dispatch({ id: 4, fn: 'info' })).result).toMatchObject({ rules_number: 21, rules_source: 'published' })
+  })
+
+  it('says nothing of late rules when they came in time, or never', async () => {
+    let late = 0
+    const opts = { waitMs: 5, onLateRules: () => { late++ } }
+    await createRbbDispatcher(async () => fakeGlue().glue, async () => published, opts)({ id: 1, fn: 'info' })
+    let fail
+    await createRbbDispatcher(async () => fakeGlue().glue, () => new Promise((_, r) => { fail = r }), opts)({ id: 1, fn: 'info' })
+    fail(new Error('offline'))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(late).toBe(0)
   })
 })
