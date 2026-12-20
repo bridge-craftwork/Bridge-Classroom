@@ -220,6 +220,7 @@ describe('useRemoteTable', () => {
       ['reserved for a friend (a bot fills it)', { kind: 'reserved', name: 'Friend' }],
       ['empty', { kind: 'empty' }],
       ['a disconnected human', { kind: 'human', name: 'B', connected: false }],
+      ['someone who stepped away', { kind: 'human', name: 'B', connected: true, away: true }],
     ])("gives the dummy declarer's cards when declarer is %s", (_label, northSeat) => {
       dummyForDeclarer(northSeat)
       expect(table.dummySeat.value).toBe('S')

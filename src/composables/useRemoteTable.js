@@ -254,13 +254,13 @@ const clickableSeat = computed(() => {
   // declarer's hand too. Bot-controlled = a bot seat, a seat reserved for an
   // invited friend (a bot fills it until they arrive), an empty seat, OR a
   // disconnected human (a ghost, greyed 🤖): a bot is covering it, so the human
-  // dummy runs both hands. Mirrors the server's declarer_side_controller (which
+  // dummy runs both hands. The same goes for a declarer who has stepped away. Mirrors the server's declarer_side_controller (which
   // treats a disconnected-past-grace declarer as a bot). Anything narrower leaves
   // the human dummy unable to play and the bot declining (server says the human
   // controls it) — a stuck hand.
   const decl = seats.value[declarer.value]
   const declIsBot = !decl || ['bot', 'reserved', 'empty'].includes(decl.kind) ||
-    decl.connected === false
+    decl.connected === false || decl.away
   if (
     mine.includes(dummySeat.value) &&
     nextToAct.value === declarer.value &&

@@ -44,6 +44,12 @@ describe('consoleScene', () => {
     expect(consoleTable(lobby.tables[3])).toBeNull()
   })
 
+  it('marks a student who has stepped away', () => {
+    const t = lobbyTable(1)
+    t.seats.N.away = true
+    expect(consoleTable(t).names).toEqual({ N: '☕ Cal', E: 'Bot', S: 'Ana', W: 'Bot' })
+  })
+
   it('aliases names when asked', () => {
     const t = consoleTable(lobby.tables[0], { alias: (n) => `x${n}` })
     expect(t.names.N).toBe('xCal')

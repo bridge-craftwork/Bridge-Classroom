@@ -57,6 +57,7 @@ import '@bridge-craftwork/bridge-components/css'
 import { useServerEngine } from '../../composables/engines/serverEngine.js'
 import { useRemoteTable } from '../../composables/useRemoteTable.js'
 import { servedScene, servedHumanSeats } from '../../utils/servedScene.js'
+import { useStepAway } from '../../composables/useStepAway.js'
 import { useDisplay } from '../../composables/useDisplay.js'
 import { expectedCall, expectedCard, normCall, normCard, sayCall, sayCard } from '../../utils/boardScript.js'
 import { chatMessage } from '../../utils/display.js'
@@ -72,6 +73,7 @@ const emit = defineEmits(['exit', 'account'])
 
 const srv = reactive(useServerEngine())
 const { plays } = useRemoteTable()
+const { stepAway } = useStepAway()
 // The display relay: what the teacher set for this table or seat (src/utils/display.js).
 const relay = useDisplay()
 const here = computed(() => ({ tableId: srv.tableId, seats: srv.yourSeats || [] }))
@@ -198,6 +200,7 @@ function onAction(id) {
   else if (id === 'undo' && table.value.canUndo) srv.onUndo()
   else if (id === 'claim' && table.value.canClaim) srv.claimFlow.openForm()
   else if (id === 'help') toggleHelp()
+  else if (id === 'away') stepAway(true)
   else if (id === 'chat') chatOpen.value = !chatOpen.value
   else if (id === 'claim-send') {
     if (!srv.claimFlow.checking) srv.claimFlow.confirm(ui.claimChosen ?? srv.remainingTricks)

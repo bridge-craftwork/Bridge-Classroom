@@ -17,12 +17,12 @@ export function tableName(tableId) {
   return m ? `Table ${m[1]}` : String(tableId)
 }
 
-/** Seat → the player's name, or "Bot" (drawn as a BOT plate). */
+/** Seat → the player's name (☕ while they've stepped away), or "Bot" (drawn as a BOT plate). */
 function seatNames(t, alias) {
   const names = {}
   for (const s of SEATS) {
     const occ = t.seats?.[s]
-    names[s] = occ && occ.kind === 'human' ? (alias ? alias(occ.name) : occ.name) : 'Bot'
+    names[s] = occ && occ.kind === 'human' ? (occ.away ? '☕ ' : '') + (alias ? alias(occ.name) : occ.name) : 'Bot'
   }
   return names
 }
