@@ -51,6 +51,13 @@ describe('usePeek', () => {
     expect(peekView.open).toBe(false)
   })
 
+  it('a seated student by table and seat', () => {
+    const { peek, close } = usePeek()
+    peek({ table: 's1-t2', seat: 'E' }, 'Ana')
+    expect(sent.at(-1)).toEqual({ t: 'peek', table: 's1-t2', seat: 'E' })
+    close()
+  })
+
   it('a lobby student by sub; the service’s refusal and the timeout are shown', async () => {
     vi.useFakeTimers()
     const { peekView, peek, close } = usePeek()

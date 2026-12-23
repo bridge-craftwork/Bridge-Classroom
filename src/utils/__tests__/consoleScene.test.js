@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildPlan } from '@bridge-craftwork/bridge-components/core'
-import { consoleScene, consoleTable, tableName, resultText, notesSeating } from '../consoleScene.js'
+import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES } from '../consoleScene.js'
 
 const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
 const human = (name) => ({ kind: 'human', name, connected: true })
@@ -166,5 +166,29 @@ describe('the relay switches, Help! and chat', () => {
     expect(on(tab({}), 'students-may')).toEqual(['claim', 'undo'])
     expect(on(tab({ hideAuction: true, undoOff: true }), 'play-see')).toEqual(['trick'])
     expect(on(tab({ hideAuction: true, undoOff: true }), 'students-may')).toEqual(['claim'])
+  })
+  it('the Tables tab says where students sit, apart from turning the boards, and can reseat or remove tables', () => {
+    const tab = consoleScene(lobby, { settings: { seatPolicy: 'one_per_north', seatHot: 'EW' } }).panel.tabs.find((t) => t.id === 'tables')
+    const seating = tab.groups.find((g) => g.act === 'seatpolicy')
+    expect(seating.head).toBe('Where students sit')
+    expect(seating.options.filter((o) => o.on).map((o) => o.value)).toEqual(['one_per_north'])
+    expect(seating.options.map((o) => o.value)).toEqual(expect.arrayContaining(['one_per_east', 'two_per_ew', 'pairs_ew', 'fill_tables', 'manual']))
+    const ids = tab.buttons.map((b) => b.id)
+    expect(ids).toContain('reseat-all')
+    expect(ids).toContain('remove-table:sess-t3')
+    expect(tab.buttons.find((b) => b.id === 'remove-table:sess-t3').label).toBe('✕ Remove Table 3')
+    // one table left: nothing to remove
+    const one = consoleScene({ ...lobby, tables: [lobby.tables[0]] }, { settings: {} }).panel.tabs.find((t) => t.id === 'tables')
+    expect(one.buttons.some((b) => b.id.startsWith('remove-table:'))).toBe(false)
+    // the hot seat says it turns the boards and moves nobody
+    const hot = consoleScene(lobby, { settings: { seatHot: 'EW' } }).panel.tabs.find((t) => t.id === 'source').groups.find((g) => g.act === 'seat-hot')
+    expect(hot.head).toMatch(/Turn the boards/)
+    expect(hot.note).toMatch(/doesn’t move anyone/)
+  })
+  it('every seating choice has a JSON form for a new session', () => {
+    for (const p of SEAT_POLICIES) expect(seatPolicyJson(p.key)).toBeTruthy()
+    expect(seatPolicyJson('one_per_east')).toEqual({ mode: 'auto', pattern: 'one_per_seat', seats: ['E'] })
+    expect(seatPolicyJson('pairs_ew')).toEqual({ mode: 'auto', pattern: 'pairs', sides: ['EW'] })
+    expect(seatPolicyJson('nonsense')).toEqual({ mode: 'auto', pattern: 'first_free' })
   })
 })

@@ -150,8 +150,9 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     vul: VUL[t.vulnerable] || 'None',
     deal: `N:${SEATS.map((s) => handsOut[s]).join(' ')}`,
     auction: auction.map((c) => parseCall(c).call),
-    // review shows the hands as dealt; the play is over
-    played: contract && stage !== 'review' ? plays : [],
+    // at review the components show the hands as dealt, each card numbered by
+    // its trick, with the trick-by-trick list beside the double dummy table
+    played: contract ? plays : [],
     viewer,
     orientation: 'viewer',
     show,

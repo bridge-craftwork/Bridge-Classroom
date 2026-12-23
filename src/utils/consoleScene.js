@@ -210,9 +210,14 @@ export function consoleScene(lobby, opts = {}) {
       lines: opts.notesTable ? [`The board is turned differently at other tables. These notes use ${opts.notesTable}’s seats.`, ...opts.notes] : opts.notes }] : []),
     {
       id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
-      act: 'seatpolicy',
-      options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
       groups: [
+        // Where students sit: who goes in which chair. Separate from the Source
+        // tab's hot seat, which turns the boards and never moves anyone.
+        {
+          head: 'Where students sit', act: 'seatpolicy',
+          note: 'For students who arrive or are seated from the lobby. Reseat everyone to move those already seated.',
+          options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
+        },
         {
           head: 'Students see', act: 'cards-show',
           options: [
@@ -237,7 +242,10 @@ export function consoleScene(lobby, opts = {}) {
         },
       ],
       buttons: [
+        { id: 'reseat-all', label: '⇄ Reseat everyone' },
         { id: 'add-table', label: '+ Add a table' },
+        // a table can go when there's another left (its students go to the lobby)
+        ...((lobby?.tables || []).length > 1 ? (lobby.tables || []).map((t) => ({ id: `remove-table:${t.table_id}`, label: `✕ Remove ${tableName(t.table_id)}` })) : []),
         { id: 'spawn', label: '🧪 Spawn test students' },
       ],
     },
@@ -298,8 +306,8 @@ function scriptGroups(settings) {
 function hotSeatGroup(settings) {
   if (!settings.seatHot) return []
   return [{
-    head: 'The hot seat goes to', act: 'seat-hot',
-    note: 'The hot seat is the hand the lesson is about. The board turns so that hand lands there.',
+    head: 'Turn the boards: the lesson’s hand goes to', act: 'seat-hot',
+    note: 'This turns each board so the hand the lesson is about lands in that seat. It doesn’t move anyone: to choose where students sit, see Tables.',
     options: SEAT_HOT.map(([value, label]) => ({ label, value, on: settings.seatHot === value })),
   }]
 }
@@ -342,12 +350,35 @@ export function scriptChange(settings, act, value) {
 }
 
 export const SEAT_POLICIES = [
-  { key: 'first_free', label: 'Fill all seats (S,W,N,E)' },
-  { key: 'one_per_south', label: 'One per table (S)' },
-  { key: 'two_per_ns', label: 'Two per table (N/S)' },
-  { key: 'pairs_ns', label: 'Pairs together (N/S)' },
-  { key: 'manual', label: 'Manual — I seat everyone' },
+  { key: 'one_per_north', label: 'One per table: North' },
+  { key: 'one_per_east', label: 'One per table: East' },
+  { key: 'one_per_south', label: 'One per table: South' },
+  { key: 'one_per_west', label: 'One per table: West' },
+  { key: 'two_per_ns', label: 'Two per table: North and South (one at every table first)' },
+  { key: 'two_per_ew', label: 'Two per table: East and West (one at every table first)' },
+  { key: 'pairs_ns', label: 'Partners together: North and South' },
+  { key: 'pairs_ew', label: 'Partners together: East and West' },
+  { key: 'fill_tables', label: 'Four per table: fill each table' },
+  { key: 'first_free', label: 'Spread out over every seat' },
+  { key: 'manual', label: 'Manual: I seat everyone' },
 ]
+const SEAT_POLICY_JSON = {
+  first_free: { mode: 'auto', pattern: 'first_free' },
+  one_per_north: { mode: 'auto', pattern: 'one_per_seat', seats: ['N'] },
+  one_per_east: { mode: 'auto', pattern: 'one_per_seat', seats: ['E'] },
+  one_per_south: { mode: 'auto', pattern: 'one_per_seat', seats: ['S'] },
+  one_per_west: { mode: 'auto', pattern: 'one_per_seat', seats: ['W'] },
+  two_per_ns: { mode: 'auto', pattern: 'one_per_seat', seats: ['S', 'N'] },
+  two_per_ew: { mode: 'auto', pattern: 'one_per_seat', seats: ['W', 'E'] },
+  pairs_ns: { mode: 'auto', pattern: 'pairs', sides: ['NS'] },
+  pairs_ew: { mode: 'auto', pattern: 'pairs', sides: ['EW'] },
+  fill_tables: { mode: 'auto', pattern: 'pairs', sides: ['NS', 'EW'] },
+  manual: { mode: 'manual' },
+}
+/** A seating key in the JSON form a new session is created with (the API only takes an object). */
+export function seatPolicyJson(key) {
+  return SEAT_POLICY_JSON[key] || SEAT_POLICY_JSON.first_free
+}
 export const BOT_MODES = [
   { key: 'rules', label: 'Rulebot (instant)' },
   { key: 'real', label: 'CardBot (slower, stronger)' },

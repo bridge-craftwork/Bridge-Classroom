@@ -97,6 +97,8 @@ describe('servedScene', () => {
     expect(servedScene({ ...t, hands: { N: empty, E: empty, S: empty, W: empty }, plays: [] }).show.length).toBe(4)
     // the service still holds the played cards at review: no card twice
     expect(servedScene({ ...t, plays: ['SK', 'S3', 'S7', 'S5'] }).deal).toBe('N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3')
+    // the play goes with it: the components number each card by its trick and list the tricks
+    expect(servedScene({ ...t, plays: ['SK', 'S3', 'S7', 'S5'] }).played).toEqual(['SK', 'S3', 'S7', 'S5'])
   })
   it('notices: errors, an undo, an open seat, and a call’s meaning someone tapped', () => {
     const s = servedScene({ ...base, errorMessage: 'You must follow suit if you can.', undoBy: 'Ana', pausedLabel: 'West is empty — seat a player or a bot' }, { info: { text: 'East’s X: takeout' } })

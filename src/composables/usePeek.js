@@ -87,15 +87,17 @@ function onShot(msg) {
 
 /**
  * Console: ask a student for a picture of their screen. `target` is {sub}
- * (someone in the lobby, from the lobby frame's kibitzers) or {token} (a
- * seated student's connection, from the roster). null: we couldn't tell who.
+ * (someone in the lobby, from the lobby frame's kibitzers), {table, seat}
+ * (whoever sits there: the lobby frame has no subs for seats, and the roster
+ * only covers the table the console watches) or {token} (a roster token).
  */
 function peek(target, name = '') {
   if (!listening) listening = socket.onMessage(onShot)
   const t = typeof target === 'string' ? { sub: target } : target || {}
   clearTimeout(timer)
   Object.assign(peekView, { open: true, sub: t.sub || null, id: null, name: name || 'the student', waiting: true, shot: null, error: '', target: t })
-  const msg = t.token ? { t: 'peek', token: t.token } : t.sub ? { t: 'peek', sub: t.sub } : null
+  const msg = t.table && t.seat ? { t: 'peek', table: t.table, seat: t.seat }
+    : t.token ? { t: 'peek', token: t.token } : t.sub ? { t: 'peek', sub: t.sub } : null
   if (!msg) {
     peekView.waiting = false
     peekView.error = `Couldn’t find ${peekView.name}’s connection: they may have just left. Try again in a moment.`
