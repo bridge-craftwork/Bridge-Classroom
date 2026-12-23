@@ -38,6 +38,8 @@
           <button class="sp-btn" :disabled="(view?.z || 1) >= MAX_ZOOM" aria-label="Zoom in" data-tip="Zoom in (+). Pinch with two fingers, or ⌘/Ctrl + scroll" @click="zoomBy(1.5)">+</button>
         </template>
         <span class="sp-spacer" />
+        <span v-if="sees" class="sp-sees" :class="{ warn: sees.warn }" :title="sees.title">{{ sees.text }}</span>
+        <span v-if="error" class="sp-error" role="alert">{{ error }}</span>
         <span v-if="!embedded" class="sp-status"><span class="dot" /> Live to the class</span>
         <button v-if="doc" class="sp-btn danger" @click="endStage">Stop presenting</button>
       </template>
@@ -65,7 +67,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import StageView from './StageView.vue'
-import { MAX_ZOOM, STAGE_WS, applyStageFrame, emptyStage, pinchView, thinPoints, uploadBlob, zoomAbout } from '../../utils/stage.js'
+import { MAX_ZOOM, STAGE_WS, applyStageFrame, classSees, emptyStage, pinchView, thinPoints, uploadBlob, zoomAbout } from '../../utils/stage.js'
+import { loadPdfjs } from '../../utils/pdfjs.js'
 
 const TOOLS = [
   { id: 'red', label: 'Red pen', tool: 'pen', color: '#d32f2f', width: 0.004 },
@@ -82,6 +85,12 @@ const props = defineProps({
   embedded: { type: Boolean, default: false },
   /** False while the console shows its tables (kept connected, keys ignored). */
   active: { type: Boolean, default: true },
+  /**
+   * The console: what the class was sent, as the service echoed it back to the
+   * console ({doc, page}) — shown beside what is open here, with a warning
+   * when they differ. Null on the stand-alone presenter page.
+   */
+  echo: { type: Object, default: null },
 })
 const emit = defineEmits(['status'])
 const codeInput = ref(String(props.code || ''))
@@ -106,8 +115,30 @@ const myStrokes = computed(() => mine.value.filter((m) => m.page === page.value)
 const view = computed(() => state.value.view || null)
 
 function send(m) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m))
+  if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(m)); return true }
+  // don't drop it silently: say the class didn't get it
+  showError('Not connected to the class: that change didn’t reach them. Join again with the code.')
+  return false
 }
+
+// An error while live stays up a while, then clears (the next one replaces it).
+let errorTimer = null
+function showError(text) {
+  error.value = text
+  clearTimeout(errorTimer)
+  if (status.value === 'live') errorTimer = setTimeout(() => { error.value = '' }, 12000)
+}
+
+// "Class sees …": the console's echo against what is open here. A difference
+// is only a warning once it has lasted (the echo takes a moment to come back).
+const sees = computed(() => classSees({ doc: doc.value, page: page.value }, props.echo, { settled: settled.value }))
+const settled = ref(true)
+let settleTimer = null
+watch(() => [doc.value?.hash, page.value, props.echo?.doc?.hash, props.echo?.page], () => {
+  settled.value = false
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => { settled.value = true }, 3000)
+})
 
 function connect() {
   code = codeInput.value.trim()
@@ -121,10 +152,13 @@ function connect() {
     else if (m.t === 'ping') send({ t: 'pong' })
     else if (m.t === 'error') {
       if (status.value !== 'live') { error.value = m.msg || m.code; status.value = 'idle' }
-      else console.warn('[stage]', m.code, m.msg)
+      else { console.warn('[stage]', m.code, m.msg); showError(`The class service said no: ${m.msg || m.code}`) }
     } else state.value = applyStageFrame(state.value, m)
   }
-  ws.onclose = () => { if (status.value === 'live') { status.value = 'idle'; error.value = 'Disconnected — join again with the code.' } }
+  ws.onclose = () => {
+    if (status.value === 'live') { status.value = 'idle'; error.value = 'Disconnected — join again with the code.' }
+    else if (status.value === 'connecting') { status.value = 'idle'; error.value = error.value || 'Couldn’t reach the class service — try again.' }
+  }
 }
 
 // Our own frames come back as broadcasts? No — the service doesn't echo to the
@@ -150,15 +184,15 @@ async function openFile(e) {
     let pages = 1
     const kind = file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'pdf' : 'image'
     if (kind === 'pdf') {
-      const pdfjs = await import('pdfjs-dist')
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+      const pdfjs = await loadPdfjs()
       const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
       pages = pdf.numPages
     }
     act({ t: 'stage_doc', doc: { hash, kind, name: file.name.replace(/\.[^.]+$/, ''), pages }, page: 1 })
     mine.value = []
   } catch (err) {
-    error.value = err.message
+    console.warn('[stage] open', err)
+    showError(`Couldn’t send “${file.name}”: ${err?.message || err}`)
   } finally {
     busy.value = ''
   }
@@ -302,7 +336,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKey)
   if (codeInput.value.trim().length === 6) connect()
 })
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); ws?.close() })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(errorTimer); clearTimeout(settleTimer); ws?.close() })
 </script>
 
 <style scoped>
@@ -329,6 +363,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); ws?.close(
 .sp-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: #b3261e; }
 .sp-status .dot { width: 10px; height: 10px; border-radius: 50%; background: #e53935; }
 .sp-error { color: #b3261e; font-weight: 600; }
+.sp-sees { font-size: 14px; color: #2a6b47; background: #e8f4ec; border-radius: 999px; padding: 4px 12px; white-space: nowrap; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; }
+.sp-sees.warn { color: #7a4b00; background: #fff1d6; font-weight: 700; }
 .sp-main { flex: 1; min-height: 0; padding: 14px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; }
 .sp-draw { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
 .sp-draw.erase { cursor: cell; }

@@ -31,6 +31,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { loadPdfjs } from '../../utils/pdfjs.js'
 import { blobUrl, hasPressure, regionOf, strokeOutline, strokePath } from '../../utils/stage.js'
 
 const props = defineProps({
@@ -93,16 +94,13 @@ function layout() {
 watch(() => region.value.h / region.value.w, () => layout())
 
 // ── PDF (pdf.js, loaded on first use) ─────────────────────────────────
-let pdfjs = null
-async function lib() {
-  if (!pdfjs) {
-    pdfjs = await import('pdfjs-dist')
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
-  }
-  return pdfjs
-}
 async function pdfDoc(hash) {
-  if (!SHARED.has(hash)) SHARED.set(hash, lib().then((p) => p.getDocument({ url: blobUrl(hash) }).promise))
+  if (!SHARED.has(hash)) {
+    const loading = loadPdfjs().then((p) => p.getDocument({ url: blobUrl(hash) }).promise)
+    // A failed load isn't kept: the next page turn (or resize) tries again.
+    loading.catch(() => { if (SHARED.get(hash) === loading) SHARED.delete(hash) })
+    SHARED.set(hash, loading)
+  }
   return SHARED.get(hash)
 }
 
@@ -136,10 +134,21 @@ async function renderPdf() {
     renderTask.value = task
     await task.promise
     error.value = ''
+    retries = 0
   } catch (e) {
-    if (e?.name !== 'RenderingCancelledException') error.value = 'Couldn’t show this page.'
+    if (e?.name === 'RenderingCancelledException') return
+    console.warn('[stage] page', e)
+    error.value = 'Couldn’t show this page.'
+    // try again a few times (a slow upload, a dropped connection)
+    if (retries < 3 && seq === renderSeq) {
+      retries++
+      clearTimeout(retryTimer)
+      retryTimer = setTimeout(() => { if (seq === renderSeq) renderPdf() }, 3000 * retries)
+    }
   }
 }
+let retries = 0
+let retryTimer = null
 
 function onImage(e) {
   const img = e.target
@@ -154,8 +163,8 @@ onMounted(() => {
   layout()
   renderPdf()
 })
-onBeforeUnmount(() => { ro?.disconnect(); renderTask.value?.cancel?.() })
-watch(() => [props.doc?.hash, props.page], () => renderPdf())
+onBeforeUnmount(() => { ro?.disconnect(); renderTask.value?.cancel?.(); clearTimeout(retryTimer) })
+watch(() => [props.doc?.hash, props.page], () => { retries = 0; renderPdf() })
 // re-render, sharp, for a new zoom or frame (a turned iPad reshapes it) once it settles
 let zoomTimer = null
 watch([zoom, () => fit.value.w], () => { clearTimeout(zoomTimer); zoomTimer = setTimeout(renderPdf, 180) })
