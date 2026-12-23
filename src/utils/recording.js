@@ -176,3 +176,47 @@ export async function saveFolder(handle) {
 
 /** Whether this browser can save into a folder the teacher picks (Chrome and Edge can). */
 export const canPickFolder = () => typeof globalThis.showDirectoryPicker === 'function'
+
+// ── the recording's sound ─────────────────────────────────────────────────
+
+/**
+ * Every sound in the recording goes through one AudioContext into one track:
+ * the tab's sound (the class video plays here) and, without the class video,
+ * this computer's microphone (behind `micGain`, which goes to 0 once the
+ * class video carries the teacher's voice).
+ *
+ * Why: the tab's own audio track only makes frames once something plays, and
+ * the class's sound starts seconds after the picture. MediaRecorder starts
+ * each track at its first frame, so the sound sat several seconds early for
+ * the whole recording. The context's destination makes frames all the time,
+ * silence included, from before the recorder starts, so sound and picture
+ * share a clock from the first moment.
+ *
+ * @param ctx        a running AudioContext
+ * @param tabAudio   the tab capture's audio tracks
+ * @param mic        a microphone MediaStream, or null
+ * @returns {{ track: MediaStreamTrack, micGain: GainNode|null }}
+ */
+export function mixAudio(ctx, tabAudio = [], mic = null) {
+  const out = ctx.createMediaStreamDestination()
+  if (tabAudio.length) ctx.createMediaStreamSource(new MediaStream(tabAudio)).connect(out)
+  let micGain = null
+  if (mic) {
+    micGain = ctx.createGain()
+    ctx.createMediaStreamSource(mic).connect(micGain).connect(out)
+  }
+  return { track: out.stream.getAudioTracks()[0], micGain }
+}
+
+/** Resume an AudioContext and wait until it runs (at most `ms`). */
+export async function ensureRunning(ctx, ms = 2000) {
+  if (ctx.state === 'running') return true
+  try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, ms))]) } catch { /* reported below */ }
+  return ctx.state === 'running'
+}
+
+/** The recorder window's warning after it was hidden for `ms` while recording (or '' for a moment's blink). */
+export function hiddenWarning(ms) {
+  if (ms < 2000) return ''
+  return `This window was hidden for ${clock(ms)}. Chrome slows hidden windows down, so the recording may be jerky for that stretch. Keep this window showing: don’t minimize it or cover it completely.`
+}

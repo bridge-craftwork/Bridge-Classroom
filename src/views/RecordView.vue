@@ -31,10 +31,13 @@
       <p v-else-if="shows === 'present' && stage.doc" class="rv-what">{{ stage.doc.name }}</p>
     </aside>
 
+    <!-- After the window was hidden while recording: a short note (it is in the recording for those seconds) -->
+    <p v-if="hiddenNote" class="rv-hidden" role="alert" @click="hiddenNote = ''">⚠ {{ hiddenNote }}</p>
+
     <!-- Not in the recording: the setup, before it starts -->
     <div v-if="!recording && !starting" class="rv-setup" role="dialog" aria-label="Record the class">
       <h2>Record the class</h2>
-      <p class="rv-note">This window is what’s recorded: what a student sees, your camera, everyone’s voices, and made-up names for the students. Keep it open (it can sit behind other windows).</p>
+      <p class="rv-note">This window is what’s recorded: what a student sees, your camera, everyone’s voices, and made-up names for the students. Keep it open and showing while it records: Chrome slows a minimized or completely covered window, and the recording goes jerky.</p>
       <label class="rv-field">Name of the recording
         <input v-model="title" placeholder="e.g. Tuesday Bridge Lesson" @change="saveTitle">
       </label>
@@ -72,7 +75,7 @@ import { useUserStore } from '../composables/useUserStore.js'
 import { tableName } from '../utils/consoleScene.js'
 import {
   HEARTBEAT_MS, REC_ALL_KEY, REC_CMD_KEY, REC_KEY, canPickFolder, clock, folderName, makeAliaser,
-  pickFormat, recordTableScene, recordedTable, saveFolder, savedFolder,
+  ensureRunning, hiddenWarning, mixAudio, pickFormat, recordTableScene, recordedTable, saveFolder, savedFolder,
 } from '../utils/recording.js'
 
 const route = useRoute()
@@ -203,6 +206,8 @@ async function start() {
   starting.value = true
   saveTitle()
   try {
+    // The sound's clock, made on this click (a context made later may not run).
+    audioCtx = new AudioContext()
     // This tab, with its sound (the class video plays here) kept off the speakers.
     capture = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: 30, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -210,22 +215,18 @@ async function start() {
       preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', systemAudio: 'exclude',
     })
     // Not in the class video: this computer's microphone is the teacher's voice.
-    const tracks = [...capture.getVideoTracks()]
-    const tabAudio = capture.getAudioTracks()
     if (!stage.value.video) {
       try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }) } catch { mic = null }
     }
-    if (mic) {
-      audioCtx = new AudioContext()
-      const out = audioCtx.createMediaStreamDestination()
-      if (tabAudio.length) audioCtx.createMediaStreamSource(new MediaStream(tabAudio)).connect(out)
-      micGain = audioCtx.createGain()
-      audioCtx.createMediaStreamSource(mic).connect(micGain).connect(out)
-      tracks.push(...out.stream.getAudioTracks())
-    } else {
-      tracks.push(...tabAudio)
-    }
+    // The class's sound playing before the recording starts.
     if (video.phase === 'on') await listen(true)
+    // One sound track through the context, running before the recorder starts
+    // (see mixAudio: the raw tab track put the sound seconds off the picture).
+    const mixed = mixAudio(audioCtx, capture.getAudioTracks(), mic)
+    micGain = mixed.micGain
+    if (micGain) micGain.gain.value = video.phase === 'on' ? 0 : 1
+    if (!(await ensureRunning(audioCtx))) throw new Error('The browser didn’t start the sound for the recording. Click ⏺ Start recording again.')
+    const tracks = [...capture.getVideoTracks(), mixed.track]
     capture.getVideoTracks()[0]?.addEventListener('ended', () => stop())
 
     const when = new Date()
@@ -301,11 +302,31 @@ watch(() => !!lobby.value, (up) => { if (up) beat() })
 // The class ended: save what there is.
 watch(table.sessionClosed, (closed) => { if (closed && recording.value) stop() })
 
+// Hidden (minimized, a background tab, or covered on a Mac): Chrome slows the
+// page down and the recording drops to a frame a second or so. Said in the
+// title while hidden (the title isn't in the recording), and on coming back.
+const hidden = ref(typeof document !== 'undefined' && document.visibilityState === 'hidden')
+const hiddenNote = ref('')
+let hiddenAt = 0
+let hiddenNoteTimer = null
+function onVisibility() {
+  hidden.value = document.visibilityState === 'hidden'
+  if (hidden.value) { hiddenAt = Date.now(); return }
+  const note = recording.value && hiddenAt ? hiddenWarning(Date.now() - hiddenAt) : ''
+  hiddenAt = 0
+  if (!note) return
+  hiddenNote.value = note
+  clearTimeout(hiddenNoteTimer)
+  hiddenNoteTimer = setTimeout(() => { hiddenNote.value = '' }, 10000)
+}
+
 // The window's title says it (it isn't in the recording).
 const now = ref(Date.now())
 let tick = null
-watch([recording, now], () => {
-  document.title = recording.value ? `● Recording ${clock(now.value - startedAt.value)} · Bridge Classroom` : 'Class recorder · Bridge Classroom'
+watch([recording, now, hidden], () => {
+  document.title = recording.value
+    ? `${hidden.value ? '⚠ HIDDEN: recording slowed · ' : '● '}Recording ${clock(now.value - startedAt.value)} · Bridge Classroom`
+    : 'Class recorder · Bridge Classroom'
 }, { immediate: true })
 
 function onBeforeUnload(e) {
@@ -337,6 +358,7 @@ onMounted(async () => {
   tick = setInterval(() => { now.value = Date.now() }, 1000)
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('pagehide', onPageHide)
+  document.addEventListener('visibilitychange', onVisibility)
 })
 onBeforeUnmount(() => {
   if (recording.value) stop()
@@ -346,6 +368,8 @@ onBeforeUnmount(() => {
   ro?.disconnect()
   window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('pagehide', onPageHide)
+  document.removeEventListener('visibilitychange', onVisibility)
+  clearTimeout(hiddenNoteTimer)
   if (video.phase !== 'off') leaveVideo()
 })
 </script>
@@ -372,6 +396,7 @@ onBeforeUnmount(() => {
 .rv-title { margin: 4px 0 0; font-size: 18px; font-weight: 700; }
 .rv-what { margin: 0; font-size: 15px; color: #cfe3d6; }
 
+.rv-hidden { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 640px; margin: 0; padding: 10px 14px; border-radius: 10px; background: #fff4e0; color: #5a3a00; font-size: 15px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); cursor: pointer; }
 .rv-setup { position: fixed; inset: 0; z-index: 50; overflow: auto; padding: 28px; box-sizing: border-box; background: #f6f7f4; color: #1d2a23; }
 .rv-setup h2 { margin: 0 0 8px; font-size: 26px; }
 .rv-note, .rv-hint { max-width: 680px; color: #4a5a52; font-size: 15px; line-height: 1.45; }
