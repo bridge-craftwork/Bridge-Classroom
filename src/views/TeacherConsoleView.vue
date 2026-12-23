@@ -309,13 +309,12 @@ function setMode(m) {
 }
 
 // Featured: one table in front of the class (the others watch it; its players
-// play on). The console watches it full size.
+// play on). The console stays on the tables, so the bar's N E S W switches stay in reach.
 function featureTable(tableId) {
   if (!tableId) return say('No table to feature yet.')
   if (mode.value === 'feature' && stage.value.feature?.table === tableId) return setFocus('tables')
   const show = mode.value === 'feature' ? stage.value.feature.show : undefined
   setFocus('feature', { table: tableId, ...(show ? { show } : {}) })
-  if (kibitzTableId.value !== tableId) watchTable(tableId)
 }
 
 // ── The class video (Zoom) ──

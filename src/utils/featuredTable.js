@@ -152,6 +152,9 @@ export function featuredScene(state, show = [], title = 'Featured table') {
     connection: 'connected',
   }
   const scene = servedScene(t)
+  // a watcher: compass labels, South at the bottom, nobody is "you"
+  scene.viewer = null
+  scene.orientation = 'compass'
   const hidden = SEATS.filter((s) => !visible.has(s))
   scene.chrome = {
     left: [{ t: 'title', text: `⭐ ${title}`, sub: 'Featured by your teacher' }],
