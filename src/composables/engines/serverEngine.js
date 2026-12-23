@@ -358,6 +358,7 @@ export function useServerEngine() {
     unavailable: 'Unavailable',
     error: 'Connection error',
     idle: 'Offline',
+    superseded: 'Open in another window',
   }[connectionStatus.value] || connectionStatus.value))
 
   const tableTitle = computed(() => {

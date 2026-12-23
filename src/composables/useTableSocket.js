@@ -40,6 +40,8 @@ let socket = null
 let ticket = null
 let identity = null // { sessionId, userId?, guestName?, bot? }
 const handlers = new Set()
+// This connection was replaced by the same person in another tab or device.
+let superseded = false
 let backoffMs = 1000
 let reconnectTimer = null
 let keepaliveTimer = null
@@ -55,6 +57,8 @@ let frameId = 0
 
 function recordFrame(dir, msg) {
   if (msg?.t === 'ping' || msg?.t === 'pong') return
+  // a screen picture (peek_shot) is megabytes: keep the frame, not the picture
+  if (typeof msg?.image === 'string' && msg.image.length > 200) msg = { ...msg, image: `<${msg.image.length} chars>` }
   const entry = { id: ++frameId, dir, at: new Date(), msg }
   const next = frameLog.value.concat(entry)
   frameLog.value = next.length > FRAME_LOG_MAX ? next.slice(-FRAME_LOG_MAX) : next
@@ -200,6 +204,14 @@ function openSocket(myEpoch) {
     }
     // A rejected/expired ticket can't be fixed by reconnecting with the same
     // one — drop the cached guest ticket and re-mint on the next attempt.
+    // Opened in another tab or device: the service hands the seat to the new
+    // connection and closes this one. Don't reconnect on our own (two tabs
+    // would knock each other off forever); `reclaim()` takes it back on purpose.
+    if (msg.t === 'error' && msg.code === 'superseded') {
+      superseded = true
+      lastError.value = msg.msg || 'You opened the class in another window.'
+      status.value = 'superseded'
+    }
     if (msg.t === 'error' && msg.code === 'bad_ticket') {
       try { sessionStorage.removeItem(GUEST_TICKET_CACHE_KEY) } catch { /* ignore */ }
       ticket = null
@@ -211,6 +223,7 @@ function openSocket(myEpoch) {
   ws.onclose = () => {
     if (myEpoch !== epoch || socket !== ws) return
     if (keepaliveTimer) { clearInterval(keepaliveTimer); keepaliveTimer = null }
+    if (superseded) { status.value = 'superseded'; return }
     scheduleReconnect(myEpoch)
   }
 
@@ -220,7 +233,7 @@ function openSocket(myEpoch) {
 }
 
 function scheduleReconnect(myEpoch, immediate = false) {
-  if (myEpoch !== epoch) return
+  if (myEpoch !== epoch || superseded) return
   status.value = 'reconnecting'
   const delay = immediate ? 0 : backoffMs
   backoffMs = Math.min(backoffMs * 2, 15_000)
@@ -298,7 +311,27 @@ async function connect({ sessionId, userId = null, guestName = null, bot = null,
   return true
 }
 
+/**
+ * "Use this window": after the class was opened somewhere else (status
+ * 'superseded'), connect this window again on purpose. The other one is then
+ * the one told it was superseded.
+ */
+function reclaim() {
+  if (!superseded || !identity) return
+  superseded = false
+  lastError.value = ''
+  backoffMs = 1000
+  if (socket) {
+    const ws = socket
+    socket = null
+    ws.onclose = null
+    try { ws.close() } catch { /* already closed */ }
+  }
+  scheduleReconnect(epoch, true)
+}
+
 function disconnect() {
+  superseded = false
   epoch++
   window.removeEventListener('beforeunload', handlePageUnload)
   window.removeEventListener('pagehide', handlePageUnload)
@@ -352,6 +385,7 @@ export function useTableSocket() {
     connect,
     disconnect,
     resync,
+    reclaim,
     send,
     onMessage,
   }

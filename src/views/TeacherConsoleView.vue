@@ -58,6 +58,7 @@
             embedded
             :code="presentCode"
             :active="showStage && !ipad"
+            :echo="{ doc: stage.doc, page: stage.page }"
             @status="(s) => (selfStatus = s)"
           />
           <p v-if="showStage && !ipad && presentError" class="tc-error tc-stage-error">{{ presentError }}</p>
@@ -134,6 +135,9 @@
         @close="chatOpen = false"
       />
 
+      <!-- 📸 a student's actual screen -->
+      <PeekViewer />
+
       <!-- Something the design has that isn't built yet -->
       <div v-if="notice" class="tc-notice" @click="notice = ''">{{ notice }}</div>
 
@@ -154,6 +158,7 @@
         <div class="tc-card tc-pop tc-seat-menu">
           <template v-if="isHuman(menuTable, menu.seat)">
             <div class="tc-menu-title">{{ tableName(menuTable.table_id) }} · {{ menu.seat }} — {{ menuTable.seats[menu.seat].name }}</div>
+            <button class="tc-btn tc-btn-small tc-btn-primary" @click="peekSeat(menuTable, menu.seat)">📸 See {{ menuTable.seats[menu.seat].name }}’s screen</button>
             <button class="tc-btn tc-btn-small" @click="doBoot(menuTable.table_id, menu.seat)">Boot to the lobby</button>
             <p class="tc-menu-hint">A bot takes the seat, and they wait in the lobby. To move someone, drag their name to another seat.</p>
           </template>
@@ -217,7 +222,14 @@
       <!-- Watch full size: the table as its players see it, over the same socket -->
       <div v-if="kibitzTableId" class="tc-kibitz-panel">
         <div class="tc-kibitz-bar">
-          <span class="tc-table-name">Watching {{ tableName(kibitzTableId) }}</span>
+          <span class="tc-table-name" title="The cards at this table, drawn by your browser in the older full-size table, not the students’ own layout">Watching {{ tableName(kibitzTableId) }}’s cards (not the students’ own screens)</span>
+          <button
+            v-for="p in watchedPeople"
+            :key="p.seat"
+            class="tc-btn tc-btn-small"
+            :title="`A picture of ${p.name}’s actual screen, from their own browser`"
+            @click="peekSeat(watchedTable, p.seat)"
+          >📸 {{ p.name }}’s screen</button>
           <button class="tc-btn tc-btn-small" @click="stopWatching">‹ Back to all tables</button>
         </div>
         <UnifiedTable server @exit="stopWatching" />
@@ -247,9 +259,11 @@ import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } 
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
-import { consoleScene, notesSeating, scriptChange, tableName } from '../utils/consoleScene.js'
+import { consoleScene, notesSeating, scriptChange, seatPolicyJson, tableName } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
+import PeekViewer from '../components/console/PeekViewer.vue'
+import { usePeek } from '../composables/usePeek.js'
 import { chatMessage } from '../utils/display.js'
 import { tallyPoll } from '@bridge-craftwork/bridge-components/core'
 import { rotateText } from '../utils/rotateText.js'
@@ -257,7 +271,7 @@ import { boardNarrative, splitPbnBoards } from '../utils/pbnBoards.js'
 import { ANSWER_PREFIX, POLL_KEY, POLL_KINDS, RESULTS_KEY, classNames, makePoll, planBoard, pollAnswers, resultsFor } from '../utils/poll.js'
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
-import { useTeacherConsole } from '../composables/useTeacherConsole.js'
+import { SEAT_POLICY_KEY, useTeacherConsole } from '../composables/useTeacherConsole.js'
 import { useDealSourceResolver } from '../composables/useDealSourceResolver.js'
 import { useUserStore } from '../composables/useUserStore.js'
 import { API_URL } from '../utils/apiUrl.js'
@@ -643,6 +657,16 @@ function onDeskEvent(ev) {
 }
 
 function onAction(id, t) {
+  if (String(id).startsWith('peek:')) {
+    const sub = String(id).slice(5)
+    const k = (lobby.value?.kibitzers || []).find((x) => x.sub === sub)
+    return peekScreen({ sub }, k?.name || 'the student')
+  }
+  if (String(id).startsWith('remove-table:')) {
+    const tableId = String(id).slice('remove-table:'.length)
+    if (!window.confirm(`Remove ${tableName(tableId)}? Anyone there goes back to the lobby.`)) return
+    return console_.removeTable(tableId)
+  }
   if (String(id).startsWith('help-done:')) {
     const [, tableId, seat] = id.split(':')
     return helpDone(tableId, seat)
@@ -663,6 +687,7 @@ function onAction(id, t) {
     case 'seat-waiting': return console_.seatStudents()
     case 'wait-to-seat': return toggleWaitToSeat()
     case 'add-table': return console_.addTables(1)
+    case 'reseat-all': return console_.reseatAll()
     case 'spawn': return spawnStudents()
     case 'pause-bots': return console_.pauseBots(!settings.value.botsPaused)
     case 'watch': return t && watchTable(t.table_id)
@@ -705,6 +730,12 @@ async function onLoadSource(selection) {
 
 // ── Class management: waiting room + dynamic tables (roadmap §Phase 3.2) ────
 const waitToSeat = computed(() => !!lobby.value?.wait_to_seat)
+// the first lobby frame of a session this console just started: wait to seat
+watch(lobby, (l) => {
+  if (!holdArrivals.value || !l) return
+  holdArrivals.value = false
+  if (!l.wait_to_seat) console_.setWaitToSeat(true)
+})
 const kibitzers = computed(() => lobby.value?.kibitzers || [])
 function toggleWaitToSeat() {
   console_.setWaitToSeat(!waitToSeat.value)
@@ -748,6 +779,20 @@ function moveStudent({ from, to }) {
   if (from.lobby) return console_.assignSeat(dst.table_id, to.seat, from.lobby)
   if (src) console_.moveSeat({ tableId: src.table_id, seat: from.seat }, { tableId: dst.table_id, seat: to.seat })
 }
+
+// 📸 A seated student's screen: asked for by table and seat (the service
+// finds who sits there).
+const { peek: peekScreen } = usePeek()
+function peekSeat(t, seat) {
+  menu.value = null
+  const occ = t?.seats?.[seat]
+  if (!occ || occ.kind !== 'human') return
+  peekScreen({ table: t.table_id, seat }, occ.name)
+}
+const watchedTable = computed(() => (lobby.value?.tables || []).find((t) => t.table_id === kibitzTableId.value) || null)
+const watchedPeople = computed(() => ['N', 'E', 'S', 'W']
+  .filter((s) => watchedTable.value?.seats?.[s]?.kind === 'human')
+  .map((s) => ({ seat: s, name: watchedTable.value.seats[s].name })))
 
 function watchTable(tableId) {
   console_.kibitz(tableId)
@@ -823,6 +868,13 @@ async function resolveMySession() {
 
 // Start a fresh class: an empty (0-table) session — tables fill as students
 // arrive (or via Add tables), boards load from the picker.
+function savedSeatPolicy() {
+  try { return localStorage.getItem(SEAT_POLICY_KEY) || 'first_free' } catch { return 'first_free' }
+}
+// A session this console just started holds arrivals in the lobby until the
+// teacher seats them (the API can't pass wait_to_seat yet, so the console
+// turns it on the moment it connects).
+const holdArrivals = ref(false)
 async function startSession() {
   if (starting.value || !currentUser.value) return
   starting.value = true
@@ -836,12 +888,13 @@ async function startSession() {
         kind: 'teacher_set',
         boards_pbn: '',
         table_count: 0,
-        seat_policy: { mode: 'auto', pattern: 'first_free' },
+        // last class's seating choice; students wait in the lobby until seated
+        seat_policy: seatPolicyJson(savedSeatPolicy()),
       }),
     })
     if (!res.ok) throw new Error((await res.text()) || `Failed (${res.status})`)
     const data = await res.json()
-    if (data?.session?.id) setSession(data.session.id)
+    if (data?.session?.id) { holdArrivals.value = true; setSession(data.session.id) }
     else throw new Error('No session returned.')
   } catch (e) {
     startError.value = e?.message || 'Could not start the session.'
@@ -888,6 +941,16 @@ function joinSession() {
   const bot = typeof route.query.bot === 'string' && route.query.bot ? route.query.bot : null
   table.join({ sessionId: sessionId.value, userId: currentUser.value.id, bot })
 }
+
+// A pairing code belongs to one session: a new session (or none) gets a fresh
+// one when Present next needs it, and the console's presenter reconnects with it.
+watch(sessionId, (id, old) => {
+  if (id === old) return
+  presentCode.value = ''
+  presentError.value = ''
+  presenterWanted.value = false
+  selfStatus.value = 'idle'
+})
 
 // Server-ended (or ended elsewhere): fall back to the Start home state.
 watch(sessionClosed, (closed) => {

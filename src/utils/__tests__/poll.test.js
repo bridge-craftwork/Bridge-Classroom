@@ -33,8 +33,9 @@ describe('class polls', () => {
     const b = planBoard({ tables: [{ deal: B1, dealer: 'S', auction: ['1C', '1S', '3C', 'P', '3NT', 'P', 'P', 'P'], plays: ['SK'], board_no: 4 }] })
     expect(b).toMatchObject({ board: 4, contract: { level: 3, strain: 'NT', declarer: 'S' }, lead: 'SK' })
     const scene = studentPollScene(makePoll('plan', '', b, 9))
-    expect(scene).toMatchObject({ viewer: 'S', show: ['S', 'N'], played: ['SK'], panel: { mode: 'reading' } })
-    expect(scene.panel.poll.question).toBe('Plan the play')
+    // a compact card, never the whole window: the class keeps seeing the teacher's page
+    expect(scene).toMatchObject({ kind: 'poll', poll: { kind: 'plan', lead: 'SK', contract: { strain: 'NT' } } })
+    expect(scene.poll.question).toBe('Plan the play')
   })
   it('on the teacher’s page, a plan is the floating card for the hand shown there', () => {
     const ids = (t) => t.ask.buttons.map((b) => b.id)
@@ -44,8 +45,8 @@ describe('class polls', () => {
     expect(nt).toMatchObject({ kind: 'poll', poll: { kind: 'plan', contract: { strain: 'NT' } } })
     const blocks = pollBlocks(nt.poll)
     expect(blocks.find((b) => b.type === 'planform')).toBeTruthy()
-    expect(JSON.stringify(blocks)).toContain('Count Sure Winners')
-    expect(JSON.stringify(pollBlocks(makePoll('plan', '', { contract: { strain: 'suit' } }, 6)))).toContain('Count Fast and Slow Losers')
+    expect(JSON.stringify(blocks)).toContain('Count your sure winners')
+    expect(JSON.stringify(pollBlocks(makePoll('plan', '', { contract: { strain: 'suit' } }, 6)))).toContain('Count your losers')
   })
   it('every other poll is the floating card', () => {
     expect(studentPollScene(makePoll('bid', 'What now?', null, 1))).toEqual({ kind: 'poll', poll: { id: 1, kind: 'bid', question: 'What now?' } })

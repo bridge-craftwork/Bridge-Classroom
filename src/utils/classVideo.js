@@ -78,6 +78,22 @@ export function saveBackground(bg) {
 const isPlayer = (el) => el && el.nodeType === 1
 
 /**
+ * Where a person sits in the video window. People with their camera on are
+ * pictures at the top; everyone else is a name bar below. Within each, a
+ * student sees the teacher first, then themselves; the teacher sees
+ * themselves first. (A break between the two groups sits at order 5.)
+ */
+export function tileOrder({ role, video, host, self }) {
+  const rank = role === 'student' ? (host ? 0 : self ? 1 : 2) : self ? 0 : 1
+  return (video ? 0 : 10) + rank
+}
+
+/** Columns for n pictures: 1 → 1, 2–4 → 2, 5–9 → 3, then 4. */
+export function pictureColumns(n) {
+  return Math.min(4, Math.max(1, Math.ceil(Math.sqrt(Math.max(1, n)))))
+}
+
+/**
  * Words for a failure. The SDK rejects with plain objects ({type, reason,
  * errorCode}), not Errors, so `${e}` reads "[object Object]".
  */
@@ -99,8 +115,10 @@ export function describeZoomError(e) {
  * @param hooks.onAskUnmute()      the teacher asked this student to unmute
  * @param hooks.onCamera(on)       the camera turned out not to start
  * @param hooks.onShare({viewing, by, sending})
+ * @param hooks.onAudio({joined, muted, speakerOnly})
+ * @param hooks.onAudioBlocked()   the browser didn't let the class's sound play (autoplay): a click must start it
  */
-export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio, onAskUnmute } = {}) {
+export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio, onAskUnmute, onAudioBlocked } = {}) {
   let ZoomVideo, VideoQuality
   let client = null
   let stream = null
@@ -113,6 +131,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
   let role = 'student'
   let listener = false // the recorder: sees only the teacher, hears everyone, sends nothing
   let background = savedBackground() // null | 'blur' | data: URL
+  let speakerOnly = false // the audio joined without a microphone (it was refused): hearing only
 
   // The devices picked on the video check page, if they are still plugged in.
   const devices = savedDevices()
@@ -134,7 +153,9 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
   function reportAudio() {
     let u = null
     try { u = client?.getCurrentUserInfo() } catch { /* gone */ }
-    onAudio?.({ joined: u?.audio === 'computer', muted: u ? !!u.muted : true })
+    const joined = u?.audio === 'computer'
+    if (!joined) speakerOnly = false
+    onAudio?.({ joined, muted: u ? !!u.muted || speakerOnly : true, speakerOnly })
   }
 
   const me = () => client?.getCurrentUserInfo()?.userId
@@ -189,8 +210,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     const self = userId === me()
     tile.classList.toggle('self', self)
     tile.classList.toggle('host', !!u?.isHost)
-    // Students see the teacher first and biggest, then themselves; the teacher sees self first.
-    tile.style.order = role === 'student' ? (u?.isHost ? 0 : self ? 1 : 2) : self ? 0 : 1
+    tile.style.order = String(tileOrder({ role, video: tile.classList.contains('video'), host: !!u?.isHost, self }))
     const display = u?.displayName || 'Guest'
     tile.querySelector('.cv-name').textContent = display + (self ? ' (you)' : '')
     tile.querySelector('.cv-avatar').textContent = display.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')
@@ -232,6 +252,8 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     if (!container?.contains(tile) || tile.querySelector("video-player")) { player.remove(); return }
     tile.querySelector('.cv-frame').prepend(player)
     tile.classList.add('video')
+    updateTile(userId)
+    layoutTiles()
   }
 
   /** The camera went off: the tile stays, with the initials. */
@@ -241,6 +263,15 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     const tile = tileFor(userId)
     tile?.querySelectorAll('video-player').forEach((el) => el.remove())
     tile?.classList.remove('video')
+    if (tile) { updateTile(userId); layoutTiles() }
+  }
+
+  /** Columns for the pictures (the teacher's picture is full width for a student). */
+  function layoutTiles() {
+    if (!container) return
+    const pics = [...container.querySelectorAll('.cv-tile.video')]
+      .filter((t) => !(role === 'student' && t.classList.contains('host'))).length
+    container.style.setProperty('--cv-cols', String(pictureColumns(pics)))
   }
 
   function syncParticipants() {
@@ -248,8 +279,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     const ids = new Set(users.map((u) => String(u.userId)))
     container?.querySelectorAll('.cv-tile').forEach((t) => { if (!ids.has(t.dataset.userId)) t.remove() })
     for (const u of users) { if (ensureTile(u.userId)) updateTile(u.userId) }
-    // Columns for a fuller grid: 2 → 2×1, 4 → 2×2, 6 → 3×2, 9 → 3×3…
-    container?.style.setProperty('--cv-cols', String(Math.max(1, Math.ceil(Math.sqrt(users.length)))))
+    layoutTiles()
     onParticipants?.(users.map((u) => ({ id: u.userId, name: u.displayName, host: u.isHost, video: u.bVideoOn, mic: micState(u) })))
   }
 
@@ -312,6 +342,8 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
       syncParticipants()
     })
     client.on('active-speaker', markSpeakers)
+    // The browser held back the class's sound until the page is clicked.
+    client.on('auto-play-audio-failed', () => onAudioBlocked?.())
     // The teacher asks this student to unmute: they decide.
     client.on('host-ask-unmute-audio', () => onAskUnmute?.())
     client.on('active-share-change', async ({ state, userId }) => {
@@ -327,6 +359,25 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
       else if (p.state === 'Closed') onStatus?.(p.reason === 'ended by host' ? 'The teacher ended the video.' : 'The video has ended.')
       else if (p.state === 'Fail') onStatus?.('The video connection failed.')
     })
+  }
+
+  /**
+   * Join the computer audio, muted: with the saved devices, then the default
+   * ones, then (the microphone refused) to hear only, so a student whose
+   * browser blocks the microphone still hears the class.
+   */
+  async function startHearing() {
+    try {
+      await stream.startAudio(audioOptions({ mute: true }))
+    } catch (e) {
+      if (/autoplay|auto play|user gesture|interact/i.test(e?.reason || e?.message || '')) throw e
+      try {
+        await stream.startAudio({ mute: true })
+      } catch {
+        await stream.startAudio({ speakerOnly: true, ...(useDevices && devices.speaker ? { speakerId: devices.speaker } : {}) })
+        speakerOnly = true
+      }
+    }
   }
 
   async function joinSession({ mount, shareMount: sm, role: r, userName, session, token, camera = true, listenOnly = false }) {
@@ -367,8 +418,7 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     // The browser may refuse audio this late after the click; 🎤 retries it.
     // Audio and camera start together: neither waits on the other.
     // (The recorder starts its audio only while it records: setListening.)
-    const audio = (listener ? Promise.resolve() : stream.startAudio(audioOptions({ mute: true })))
-      .catch(() => devices.mic || devices.speaker ? stream.startAudio({ mute: true }) : Promise.reject(new Error('no audio')))
+    const audio = (listener ? Promise.resolve() : startHearing())
       .catch((e) => console.warn('[class video] audio', e))
     let started = false
     if (camera) {
@@ -416,8 +466,9 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     async setMic(on) {
       if (!stream) return
       try {
-        // Audio that didn't start at the join starts now, on this click.
-        if (on && client.getCurrentUserInfo()?.audio !== 'computer') await stream.startAudio(audioOptions()).catch(() => stream.startAudio())
+        // Audio that didn't start at the join (or joined to hear only) starts now, on this click.
+        if (on && speakerOnly) { await stream.stopAudio().catch(() => {}); speakerOnly = false; await stream.startAudio(audioOptions()).catch(() => stream.startAudio()) }
+        else if (on && client.getCurrentUserInfo()?.audio !== 'computer') await stream.startAudio(audioOptions()).catch(() => stream.startAudio())
         else if (on) await stream.unmuteAudio()
         else await stream.muteAudio()
       } catch (e) {
@@ -454,6 +505,64 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
         throw new Error(describeZoomError(e))
       } finally {
         reportAudio()
+      }
+    },
+    /**
+     * "Click to hear the class": on a click, start the sound the browser held
+     * back, or join the audio (muted) if it never joined.
+     */
+    async hear() {
+      if (!stream) return
+      try {
+        if (client.getCurrentUserInfo()?.audio !== 'computer') await startHearing()
+        else await stream.startAudio().catch(() => {}) // already joined: this click lets the sound play
+      } catch (e) {
+        throw new Error(describeZoomError(e))
+      } finally {
+        reportAudio()
+      }
+    },
+    /**
+     * The cameras, microphones and speakers, and the ones in use:
+     * { cameras, mics, speakers: [{id, label}], camera, mic, speaker }.
+     */
+    async devices() {
+      const list = (f) => { try { return (f() || []).filter((d) => d.deviceId).map((d) => ({ id: d.deviceId, label: d.label || '' })) } catch { return [] } }
+      const active = (f) => { try { return f() || '' } catch { return '' } }
+      let cameras = list(() => stream?.getCameraList())
+      let mics = list(() => stream?.getMicList())
+      let speakers = list(() => stream?.getSpeakerList())
+      if (!cameras.length || !mics.length) {
+        // the browser's own list (the same ids)
+        try {
+          const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.deviceId)
+          const of = (kind) => all.filter((d) => d.kind === kind).map((d) => ({ id: d.deviceId, label: d.label || '' }))
+          if (!cameras.length) cameras = of('videoinput')
+          if (!mics.length) mics = of('audioinput')
+          if (!speakers.length && 'setSinkId' in HTMLMediaElement.prototype) speakers = of('audiooutput')
+        } catch { /* no device list */ }
+      }
+      return {
+        cameras, mics, speakers,
+        camera: active(() => stream?.getActiveCamera()) || devices.camera || '',
+        mic: active(() => stream?.getActiveMicrophone()) || devices.mic || '',
+        speaker: active(() => stream?.getActiveSpeaker()) || devices.speaker || '',
+      }
+    },
+    /** Use this camera ('camera'), microphone ('mic') or speaker ('speaker') now, and remember it. */
+    async setDevice(kind, id) {
+      if (!['camera', 'mic', 'speaker'].includes(kind)) return
+      devices[kind] = id || ''
+      useDevices = true
+      saveDevices({ camera: devices.camera || '', mic: devices.mic || '', speaker: devices.speaker || '' })
+      if (!stream || !id) return
+      const inAudio = client.getCurrentUserInfo()?.audio === 'computer'
+      try {
+        if (kind === 'camera' && stream.isCapturingVideo?.()) await stream.switchCamera(id)
+        else if (kind === 'mic' && inAudio && !speakerOnly) await stream.switchMicrophone(id)
+        else if (kind === 'speaker' && inAudio) await stream.switchSpeaker(id)
+      } catch (e) {
+        throw new Error(describeZoomError(e))
       }
     },
     /** The recorder: hear the class (speakers only, no microphone), or stop. */

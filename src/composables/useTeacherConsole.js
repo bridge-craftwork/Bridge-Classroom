@@ -129,9 +129,20 @@ function addTables(count) {
   return socket.send({ t: 'add_tables', count })
 }
 
-// Live auto-seat shape (first_free | one_per_south | two_per_ns | pairs_ns | manual).
+// Where students sit (a SEAT_POLICIES key). Remembered for the next class.
+// Changing it moves nobody: reseatAll does that.
+export const SEAT_POLICY_KEY = 'bc.console.seatPolicy'
 function setSeatPolicy(policy) {
+  try { localStorage.setItem(SEAT_POLICY_KEY, policy) } catch { /* private mode */ }
   return socket.send({ t: 'set_seat_policy', policy })
+}
+// Seat every seated student again under the current seating choice.
+function reseatAll() {
+  return socket.send({ t: 'reseat_all' })
+}
+// Take a table away: its students go to the lobby, its bots stop.
+function removeTable(tableId) {
+  return socket.send({ t: 'remove_table', table: tableId })
 }
 
 // Bot backend for every table (rules | real | random | slow) + pause/resume.
@@ -228,6 +239,8 @@ export function useTeacherConsole() {
     setWaitToSeat,
     addTables,
     setSeatPolicy,
+    reseatAll,
+    removeTable,
     setBotMode,
     setBoardMode,
     setSeatHot,

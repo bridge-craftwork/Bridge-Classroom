@@ -627,6 +627,10 @@ function handleMessage(msg) {
         socket.disconnect()
         break
       }
+      // Said elsewhere: another window took over (TableLobbyView), and the
+      // 📸 screen picture's own errors (usePeek).
+      if (['superseded', 'stale_peek', 'too_large', 'bad_peek'].includes(msg.code)) break
+      if (msg.code === 'not_here' && /peek|picture|screen/i.test(msg.msg || '')) break
       // An error while our claim is in flight is the answer to it (errors go
       // to the sender only): the claim panel shows it, not the toast.
       if (pendingClaim) {

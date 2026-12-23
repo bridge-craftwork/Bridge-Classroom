@@ -155,14 +155,23 @@
     <!-- The class video: here rather than in the table, so students who arrive
          early can talk on video in the waiting room and stay in it as class starts. -->
     <ClassVideo
-      v-if="classJoin || video.phase !== 'off'"
+      v-if="heldJoin || video.phase !== 'off'"
       role="student"
       :anchor="screen.anchor"
       :show-screen="screen.show"
-      :join="classJoin"
+      :join="heldJoin"
       :early="!teacherJoin"
       :name="videoName"
     />
+
+    <!-- Opened in another tab or device: this window stays put until asked -->
+    <div v-if="superseded" class="tl-superseded" role="dialog" aria-label="Class open in another window">
+      <div class="tl-card">
+        <h2>You opened the class in another window</h2>
+        <p>That window has your seat now. You can close this one.</p>
+        <button class="tl-btn tl-btn-primary" @click="useThisWindow">Use this window</button>
+      </div>
+    </div>
 
     <SettingsPanel
       :visible="showSettings"
@@ -200,6 +209,9 @@ import SettingsPanel from '../components/SettingsPanel.vue'
 import ClassVideo from '../components/video/ClassVideo.vue'
 import { useStage } from '../composables/useStage.js'
 import { useClassVideo } from '../composables/useClassVideo.js'
+import { useHeld } from '../composables/useHeld.js'
+import { useTableSocket } from '../composables/useTableSocket.js'
+import { answerPeeks } from '../composables/usePeek.js'
 import { earlyRoom } from '../utils/zoomTokens.js'
 
 const GUEST_NAME_KEY = 'bridgeTableGuestName'
@@ -475,6 +487,24 @@ let earlyTimer = null
 const teacherJoin = computed(() => (mode.value === 'joined' ? stage.value.video : null))
 watch(teacherJoin, (v) => { if (v) { teacherVideoSeen.value = true; early.value = null } })
 const classJoin = computed(() => teacherJoin.value || (teacherVideoSeen.value ? null : early.value))
+// Held through a blink (a reconnect, a stage snapshot without the video), so
+// the video window isn't torn down and rebuilt — that popped a hidden window
+// open again and dropped students out of the call.
+const heldJoin = useHeld(classJoin, 3000)
+
+// ── Another window took over ───────────────────────────────────────────
+// The service closes this connection when the same student joins from
+// another tab or device; it doesn't reconnect by itself (they'd knock each
+// other off). The class video goes too, or they'd be in it twice.
+const tableSocket = useTableSocket()
+const superseded = computed(() => tableSocket.status.value === 'superseded')
+watch(superseded, (s) => { if (s && video.phase !== 'off') leaveVideo() })
+function useThisWindow() {
+  tableSocket.reclaim()
+}
+
+// 📸 The teacher can ask for a picture of this window (their layout, as they see it).
+const stopPeeks = answerPeeks()
 
 async function checkEarly() {
   if (kind.value !== 'play' || !code.value || teacherVideoSeen.value || video.phase !== 'off') return
@@ -514,11 +544,14 @@ onBeforeUnmount(() => {
   navEpoch++
   clearWaitTimer()
   stopEarlyChecks()
+  stopPeeks()
   table.leave()
 })
 </script>
 
 <style scoped>
+.tl-superseded { position: fixed; inset: 0; z-index: 5000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgb(20 40 30 / 0.55); }
+.tl-superseded .tl-card { margin: 0; text-align: center; }
 .tl-page {
   font-family: 'Segoe UI', system-ui, sans-serif;
 }

@@ -23,7 +23,9 @@ const video = reactive({
   micOn: false,
   participants: [],
   share: { viewing: false, by: '', sending: false },
-  audio: { joined: false, muted: true },
+  audio: { joined: false, muted: true, speakerOnly: false },
+  audioBlocked: false, // the browser held back the class's sound (autoplay): "Click to hear the class"
+  collapsed: false, // the video window is hidden (kept here so a remount doesn't pop it open)
   background: savedBackground(), // null | 'blur' | data: URL
   away: false, // this person has stepped away (camera, mic and speakers off)
   askUnmute: false, // student: the teacher asked them to unmute
@@ -46,8 +48,9 @@ function hooks() {
     onParticipants: (p) => { video.participants = p },
     onCamera: (on) => { video.camOn = on },
     onShare: (s) => { video.share = s },
-    onAudio: (a) => { video.audio = a; video.micOn = a.joined && !a.muted; if (video.micOn) video.askUnmute = false },
+    onAudio: (a) => { video.audio = { speakerOnly: false, ...a }; video.micOn = a.joined && !a.muted; if (video.micOn) video.askUnmute = false },
     onAskUnmute: () => { video.askUnmute = true },
+    onAudioBlocked: () => { video.audioBlocked = true },
   }
 }
 
@@ -62,8 +65,9 @@ async function join({ role, session, token, userName, camera = true, listenOnly 
   if (video.phase !== 'off') return
   if (!mounts.tiles) throw new Error('The video window isn’t ready.')
   video.phase = 'joining'
-  video.role = role
+  video.role = listenOnly ? 'listener' : role
   video.error = ''
+  video.audioBlocked = false
   video.micOn = false
   impl = createClassVideo(hooks())
   try {
@@ -87,6 +91,7 @@ async function leave() {
   video.status = ''
   video.away = false
   video.askUnmute = false
+  video.audioBlocked = false
   beforeAway = null
   await was?.leave()
 }
@@ -142,6 +147,36 @@ async function setListening(on) {
   await impl?.setListening(on)
 }
 
+/** "Click to hear the class": start the sound on this click. */
+async function hear() {
+  video.error = ''
+  try {
+    await impl?.hear()
+    video.audioBlocked = false
+  } catch (e) {
+    video.error = e?.message || String(e)
+  }
+}
+
+/**
+ * Whether to offer "Click to hear the class": in the video, not stepped away,
+ * not the recorder, and the sound never started or the browser held it back.
+ */
+export function needsHearing(v) {
+  return v.phase === 'on' && !v.away && v.role !== 'listener' && (v.audioBlocked || !v.audio?.joined)
+}
+
+/** The cameras, microphones and speakers to choose from, and the ones in use. */
+async function listDevices() {
+  return impl ? impl.devices() : null
+}
+
+/** Switch to this camera, microphone or speaker, and remember it. */
+async function setDevice(kind, id) {
+  video.error = ''
+  try { await impl?.setDevice(kind, id) } catch (e) { video.error = e?.message || String(e) }
+}
+
 /** Teacher: mute everyone. */
 async function muteAll() {
   video.error = ''
@@ -159,5 +194,5 @@ function register(name, el) {
 }
 
 export function useClassVideo() {
-  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, muteAll, answerUnmute, setListening, register, setBackground, preload: preloadClassVideo }
+  return { video, screen, join, leave, startClassVideo, endClassVideo, republish, toggle, stepAway, muteAll, answerUnmute, setListening, register, setBackground, hear, listDevices, setDevice, preload: preloadClassVideo }
 }

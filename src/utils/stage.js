@@ -81,9 +81,35 @@ export function strokePath(points, w, h) {
 export async function uploadBlob(code, fileOrBlob) {
   const res = await fetch(`${STAGE_HTTP}/stage/blob`, { method: 'POST', headers: { 'x-stage-code': code }, body: fileOrBlob })
   if (res.status === 403) throw new Error('That pairing code isn’t current — get a new one from the console.')
-  if (!res.ok) throw new Error(`Upload failed (${res.status})`)
+  if (res.status === 413) throw new Error('the file is too big to send to the class. Try a smaller one (fewer pages, or smaller pictures).')
+  if (!res.ok) {
+    let why = ''
+    try { why = (await res.text()).slice(0, 200).trim() } catch { /* no body */ }
+    throw new Error(`the upload failed (${res.status}${why ? `: ${why}` : ''})`)
+  }
   const j = await res.json()
   return j.hash
+}
+
+/**
+ * "Class sees …" for the presenter in the console: what the class was sent, as
+ * the service echoed it back to the console (`echo`: the console's stage,
+ * {doc, page}), against what the presenter has open (`open`). `settled`:
+ * the two have had time to agree, so a difference is real.
+ *
+ * @returns null (nothing to say) | { text, warn, title }
+ */
+export function classSees(open, echo, { settled = true } = {}) {
+  if (!echo) return null
+  const sent = echo.doc || null
+  const mine = open?.doc || null
+  if (!sent && !mine) return null
+  const name = (d) => d?.name || 'a page'
+  const text = sent ? `Class sees: ${name(sent)}, page ${echo.page || 1}` : 'Class sees: nothing yet'
+  const same = !!sent && !!mine && sent.hash === mine.hash && (echo.page || 1) === (open.page || 1)
+  if (same || !settled) return { text, warn: false, title: 'What the class has, as the table service reports it' }
+  const want = mine ? `${name(mine)}, page ${open.page || 1}` : 'nothing'
+  return { text: `⚠ ${text}`, warn: true, title: `You have ${want} open, but the class hasn’t received it. Turn the page again, or reopen the file.` }
 }
 
 /**

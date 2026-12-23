@@ -17,7 +17,6 @@ export const POLL_KEY = 'poll'
 export const ANSWER_PREFIX = 'poll.ans.'
 export const RESULTS_KEY = 'poll.results'
 export const POLL_KINDS = ['bid', 'card', 'text', 'plan']
-const PARTNER = { N: 'S', S: 'N', E: 'W', W: 'E' }
 
 /** This browser tab's answer key: stable across a reload, distinct per tab. */
 export function clientId(store = globalThis.sessionStorage) {
@@ -129,21 +128,13 @@ export function resultsFor(poll, answers) {
 }
 
 /**
- * The scene a student sees for a poll. The declarer's plan is the table with
- * dummy and declarer (declarer at the bottom), the lead, and the form beside
- * it; every other kind is the card that floats over the page.
+ * The scene a student sees for a poll: the card that floats over whatever they
+ * are looking at. A declarer's plan is a compact card too (docked at the side,
+ * or a strip along the bottom of a portrait window: PollCard picks), so the
+ * students keep seeing the hand the teacher is presenting. Until 12-22 a plan
+ * with a deal took over the whole window with its own table, and nobody could
+ * see the teacher's page.
  */
 export function studentPollScene(poll) {
-  if (poll.kind === 'plan' && poll.deal && poll.contract) {
-    const declarer = poll.contract.declarer
-    return {
-      board: poll.board || 1, dealer: poll.dealer || 'N', vul: poll.vul || 'None', deal: poll.deal,
-      auction: poll.auction || [], played: poll.lead ? [poll.lead] : [], stage: 'play',
-      // dummy shows before the lead too: the plan is made at trick one
-      viewer: declarer, orientation: 'viewer', show: [declarer, PARTNER[declarer]],
-      names: {},
-      panel: { mode: 'reading', poll },
-    }
-  }
   return { kind: 'poll', poll }
 }
