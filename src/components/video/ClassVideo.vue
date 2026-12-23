@@ -73,7 +73,9 @@
           <input ref="bgFile" type="file" accept="image/*" hidden @change="onBgFile" />
         </div>
         <!-- camera, microphone and speakers, during the call -->
-        <div v-if="devOpen" class="cv-dev-menu" @click.stop>
+        <Teleport to="body">
+        <div v-if="devOpen" class="cv-dev-menu" :style="devPos" role="dialog" aria-label="Camera, microphone and speakers" @click.stop>
+          <p class="cv-dev-title">Camera, microphone and speakers</p>
           <p v-if="!devs" class="cv-dev-note">Looking for your devices…</p>
           <template v-else>
             <label v-if="devs.cameras.length">Camera
@@ -98,6 +100,7 @@
             </div>
           </template>
         </div>
+        </Teleport>
       </div>
       <!-- the controls, labelled the way Zoom labels them -->
       <div v-if="video.phase === 'on' && video.away" class="cv-away">
@@ -112,12 +115,12 @@
           <span>📷</span>{{ video.camOn ? 'Stop video' : 'Start video' }}
         </button>
         <button :class="{ on: bgOpen }" title="Blur or replace what's behind you" @click="bgOpen = !bgOpen; devOpen = false">
-          <span>🖼</span>Background
+          <span>🖼</span>Backdrop
         </button>
         <button v-if="role === 'teacher'" :class="{ on: video.share.sending }" :title="video.share.sending ? 'Stop sharing' : 'Share a window with the class'" @click="toggle('share')">
           <span>🖥</span>{{ video.share.sending ? 'Stop share' : 'Share' }}
         </button>
-        <button :class="{ on: devOpen }" title="Choose your camera, microphone and speakers" @click="toggleDevices">
+        <button :class="{ on: devOpen }" title="Choose your camera, microphone and speakers" @click="toggleDevices($event)">
           <span>⚙</span>Settings
         </button>
         <button :title="role === 'teacher' ? 'Turn off your camera, microphone and speakers for a moment (to check another Zoom meeting, say); the class sees “Your teacher will be right back”' : 'Turn off your camera, microphone and speakers for a moment; a bot plays your seat, and your table sees that you’re away'" @click="away(true)">
@@ -157,10 +160,18 @@ const hearing = computed(() => needsHearing(video))
 // The device settings (⚙): read when opened; a choice is used at once and remembered.
 const devOpen = ref(false)
 const devs = ref(null)
-async function toggleDevices() {
+// Drawn over the page just above the ⚙ (the video window is too small to hold it).
+const devPos = ref({})
+async function toggleDevices(e) {
   devOpen.value = !devOpen.value
   bgOpen.value = false
   if (!devOpen.value) return
+  const r = e?.currentTarget?.getBoundingClientRect?.()
+  if (r) {
+    const w = Math.min(320, window.innerWidth - 16)
+    const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))
+    devPos.value = { left: `${left}px`, width: `${w}px`, bottom: `${Math.max(8, window.innerHeight - r.top + 8)}px` }
+  }
   devs.value = null
   devs.value = (await listDevices().catch(() => null)) || { cameras: [], mics: [], speakers: [], camera: '', mic: '', speaker: '' }
 }
@@ -284,13 +295,14 @@ onBeforeUnmount(() => {
 .cv-big { font: inherit; font-size: 17px; font-weight: 700; padding: 10px 20px; border-radius: 10px; border: 0; background: #1f7a4f; color: #fff; cursor: pointer; }
 
 .cv-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.cv-mount { position: absolute; inset: 0; }
+.cv-mount { position: absolute; inset: 0; container-type: size; }
 .cv-away { position: relative; z-index: 7; flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff4e0; color: #5a3a00; font-size: 14px; }
 .cv-away p { margin: 0; flex: 1; }
-.cv-controls { position: relative; z-index: 7; flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 4px; background: #1f2937; }
+.cv-controls { position: relative; z-index: 7; flex: 0 0 auto; display: flex; justify-content: center; gap: 1px; padding: 3px; background: #1f2937; }
 .cv-controls button {
   font: 600 11px/1.2 system-ui, sans-serif; color: #e5e7eb; background: none; border: 0; border-radius: 6px;
-  padding: 3px 6px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 48px;
+  padding: 3px 2px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; flex: 1 1 0; min-width: 0; max-width: 72px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px;
 }
 .cv-controls button span { font-size: 16px; }
 .cv-controls button:hover { background: #374151; }
@@ -310,7 +322,8 @@ onBeforeUnmount(() => {
 /* the line between the pictures (order 0-9) and the name bars (10+) */
 .cv-mount :deep(video-player-container.cv-tiles)::before { content: ''; order: 5; flex: 0 0 100%; height: 0; margin: -1.5px 0; }
 .cv-mount :deep(.cv-tile) { position: relative; min-width: 0; }
-.cv-mount :deep(.cv-tile.video) { flex: 0 0 calc((100% - (var(--cv-cols, 1) - 1) * 3px) / var(--cv-cols, 1)); aspect-ratio: 16 / 9; }
+/* pictures never crowd out the name bars: each row at most a third of the window's height */
+.cv-mount :deep(.cv-tile.video) { flex: 0 0 min(calc((100% - (var(--cv-cols, 1) - 1) * 3px) / var(--cv-cols, 1)), calc(27cqh * 16 / 9)); aspect-ratio: 16 / 9; }
 .cv-mount :deep(.cv-tile:not(.video)) { flex: 1 1 130px; height: 26px; }
 .cv-mount :deep(.cv-frame) {
   position: absolute; inset: 0; background: #2b3240; border-radius: 6px; overflow: hidden;
@@ -333,12 +346,14 @@ onBeforeUnmount(() => {
 .cv-mount :deep(button.cv-mic:not(:disabled)) { cursor: pointer; }
 .cv-mount :deep(button.cv-mic:not(:disabled):hover) { background: rgb(255 255 255 / 0.25); }
 /* Students: the teacher's picture is full width */
-.cv-mount :deep(.cv-tiles-student .cv-tile.video.host) { flex-basis: 100%; }
+.cv-mount :deep(.cv-tiles-student .cv-tile.video.host) { flex-basis: min(100%, calc(40cqh * 16 / 9)); }
+.cv-mount :deep(video-player-container.cv-tiles) { justify-content: center; }
 .cv-hear { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 6; display: flex; justify-content: center; }
 .cv-hear .cv-big { box-shadow: 0 4px 16px rgb(0 0 0 / 0.45); }
-.cv-dev-menu { position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 6; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: rgb(17 24 39 / 0.95); color: #f9fafb; font: 600 12px system-ui, sans-serif; max-height: calc(100% - 12px); overflow-y: auto; box-sizing: border-box; }
+.cv-dev-menu { position: fixed; z-index: 1001; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: #1f2937; color: #f9fafb; font: 600 13px system-ui, sans-serif; max-height: 70vh; overflow-y: auto; box-sizing: border-box; box-shadow: 0 10px 30px rgb(0 0 0 / 0.45); }
+.cv-dev-title { margin: 0; font-size: 14px; }
 .cv-dev-menu label { display: flex; flex-direction: column; gap: 2px; }
-.cv-dev-menu select { font: 13px system-ui, sans-serif; padding: 3px 4px; border-radius: 5px; border: 1px solid #4b5563; background: #374151; color: #f9fafb; max-width: 100%; }
+.cv-dev-menu select { font: 14px system-ui, sans-serif; padding: 3px 4px; border-radius: 5px; border: 1px solid #4b5563; background: #374151; color: #f9fafb; max-width: 100%; }
 .cv-dev-note { margin: 0; font-weight: 400; color: #d1d5db; }
 .cv-dev-row { display: flex; gap: 6px; justify-content: flex-end; }
 .cv-dev-row button { font: 600 12px system-ui, sans-serif; border: 1px solid #4b5563; border-radius: 6px; padding: 4px 10px; background: #374151; color: #f9fafb; cursor: pointer; }

@@ -23,7 +23,7 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
  * window wholly on screen. With no saved position it sits in the bottom-right
  * corner, placed from its size.
  */
-export function fitWindow(saved, vw, vh, { defaults = { w: 300, h: 210 }, collapsed = false } = {}) {
+export function fitWindow(saved, vw, vh, { defaults = { w: 320, h: 300 }, collapsed = false } = {}) {
   const max = maxWindowSize(vw, vh)
   const w = clamp(num(saved?.size?.w) ?? defaults.w, MIN_W, max.w)
   const h = clamp(num(saved?.size?.h) ?? defaults.h, MIN_H, max.h)
