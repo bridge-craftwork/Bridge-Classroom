@@ -178,10 +178,12 @@ export function consoleScene(lobby, opts = {}) {
   const tabs = [
     {
       id: 'lobby', label: 'Lobby', count: waiting.length,
-      lines: [...(lobbyLines.length ? lobbyLines : ['Nobody in the lobby.']), 'Drag a name to a seat, or a student here to take them out of their seat.'],
+      lines: [...(lobbyLines.length ? lobbyLines : ['Nobody in the lobby.']), 'Drag a name to a seat, or a student here to take them out of their seat. To see a seated student’s screen, click their name on the table.'],
       buttons: [
         { id: 'seat-waiting', label: waiting.length ? `Seat waiting students (${waiting.length})` : 'Seat waiting students', style: waiting.length ? 'primary' : undefined },
         { id: 'wait-to-seat', label: settings.waitToSeat ? '☑ Wait to seat' : '☐ Wait to seat' },
+        // 📸 a picture of their screen (a seated student's: click their name on the table)
+        ...kibitzers.filter((k) => k.sub).map((k) => ({ id: `peek:${k.sub}`, label: `📸 ${name(k.name)}’s screen` })),
       ],
     },
     {

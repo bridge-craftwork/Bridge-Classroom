@@ -31,7 +31,7 @@ vi.mock('../../utils/classVideo.js', () => ({
   },
 }))
 
-const { useClassVideo } = await import('../useClassVideo.js')
+const { useClassVideo, needsHearing } = await import('../useClassVideo.js')
 
 describe('useClassVideo', () => {
   beforeEach(() => { sent.length = 0; joins.length = 0 })
@@ -95,5 +95,16 @@ describe('useClassVideo', () => {
     await v.stepAway(true)
     await v.leave()
     expect(v.video.away).toBe(false)
+  })
+
+  it('offers “Click to hear the class” when the sound didn’t start', () => {
+    const base = { phase: 'on', away: false, role: 'student', audioBlocked: false, audio: { joined: true } }
+    expect(needsHearing(base)).toBe(false)
+    expect(needsHearing({ ...base, audioBlocked: true })).toBe(true)
+    expect(needsHearing({ ...base, audio: { joined: false } })).toBe(true)
+    // not while away, not before joining, not for the recorder
+    expect(needsHearing({ ...base, audio: { joined: false }, away: true })).toBe(false)
+    expect(needsHearing({ ...base, audio: { joined: false }, phase: 'joining' })).toBe(false)
+    expect(needsHearing({ ...base, audio: { joined: false }, role: 'listener' })).toBe(false)
   })
 })

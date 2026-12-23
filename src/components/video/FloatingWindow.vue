@@ -8,13 +8,20 @@
     ref="win"
     class="fw"
     :class="{ 'fw-collapsed': collapsed, 'fw-dragging': dragging }"
-    :style="{ left: pos.x + 'px', top: pos.y + 'px', width: size.w + 'px', height: collapsed ? 'auto' : size.h + 'px' }"
+    :style="{ left: pos.x + 'px', top: pos.y + 'px', width: size.w + 'px', height: collapsed ? 'auto' : size.h + 'px', maxWidth: max.w + 'px', maxHeight: max.h + 'px' }"
   >
     <div class="fw-bar" @pointerdown="startDrag">
       <span class="fw-title">{{ title }}</span>
       <span class="fw-actions">
         <slot name="actions" />
-        <button class="fw-icon" :title="collapsed ? 'Show the video window' : 'Hide the video window (the video keeps running)'" @pointerdown.stop @click="collapsed = !collapsed">
+        <button
+          class="fw-icon"
+          type="button"
+          :title="collapsed ? 'Show the video window' : 'Hide the video window (the video keeps running)'"
+          @pointerdown.stop
+          @touchstart.stop
+          @click.stop="toggleCollapsed"
+        >
           {{ collapsed ? 'Show' : 'Hide' }}
         </button>
       </span>
@@ -26,28 +33,45 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { fitWindow, debouncedToggle } from '../../utils/floatingWindow.js'
 
 const props = defineProps({
   title: { type: String, default: 'Camera' },
-  storageKey: { type: String, default: 'floating-window' }
+  storageKey: { type: String, default: 'floating-window' },
+  /** Hidden to its title bar. Kept by the parent (v-model:collapsed) so a remount doesn't show it again. */
+  collapsed: { type: Boolean, default: false },
 })
-const emit = defineEmits(['dragging'])
+const emit = defineEmits(['dragging', 'update:collapsed'])
 
 const win = ref(null)
-const collapsed = ref(false)
 const dragging = ref(false)
-const pos = reactive({ x: window.innerWidth - 360, y: window.innerHeight - 260 })
-const size = reactive({ w: 320, h: 220 })
+const viewport = reactive({ w: window.innerWidth, h: window.innerHeight })
 
-try {
-  const saved = JSON.parse(localStorage.getItem(props.storageKey) || 'null')
-  if (saved) { Object.assign(pos, saved.pos); Object.assign(size, saved.size) }
-} catch { /* storage unavailable */ }
+let saved = null
+try { saved = JSON.parse(localStorage.getItem(props.storageKey) || 'null') } catch { /* storage unavailable */ }
+const first = fitWindow(saved, viewport.w, viewport.h, { collapsed: props.collapsed })
+const pos = reactive({ ...first.pos })
+const size = reactive({ ...first.size })
+const max = computed(() => fitWindow({ pos, size }, viewport.w, viewport.h).max)
 
-function clamp() {
-  pos.x = Math.min(Math.max(0, pos.x), window.innerWidth - 80)
-  pos.y = Math.min(Math.max(0, pos.y), window.innerHeight - 32)
+const collapsed = computed(() => props.collapsed)
+const once = debouncedToggle(500)
+function toggleCollapsed() {
+  once(() => {
+    emit('update:collapsed', !props.collapsed)
+    // shown again near an edge: keep it all on screen
+    requestAnimationFrame(refit)
+  })
+}
+
+/** Keep the size within the limits and the window on screen. */
+function refit() {
+  viewport.w = window.innerWidth
+  viewport.h = window.innerHeight
+  const f = fitWindow({ pos, size }, viewport.w, viewport.h, { collapsed: props.collapsed })
+  Object.assign(pos, f.pos)
+  Object.assign(size, f.size)
 }
 function save() {
   try { localStorage.setItem(props.storageKey, JSON.stringify({ pos, size })) } catch { /* storage unavailable */ }
@@ -66,7 +90,7 @@ function startDrag(e) {
 function onDrag(e) {
   pos.x = start.x + e.clientX - start.px
   pos.y = start.y + e.clientY - start.py
-  clamp()
+  refit()
 }
 function endDrag(e) {
   e.currentTarget.removeEventListener('pointermove', onDrag)
@@ -78,18 +102,18 @@ function endDrag(e) {
 // CSS `resize: both` handles the resize grip; observe it to persist the size.
 let ro
 onMounted(() => {
-  clamp()
+  refit()
   ro = new ResizeObserver(() => {
     // Skip while hidden (v-show → 0×0) or collapsed, or we'd persist a bogus size.
-    if (collapsed.value || !win.value || !win.value.offsetWidth) return
+    if (props.collapsed || !win.value || !win.value.offsetWidth) return
     size.w = win.value.offsetWidth
     size.h = win.value.offsetHeight
   })
   ro.observe(win.value)
-  window.addEventListener('resize', clamp)
+  window.addEventListener('resize', refit)
 })
 watch(size, save)
-onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('resize', clamp) })
+onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('resize', refit) })
 </script>
 
 <style scoped>
@@ -107,6 +131,7 @@ onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('resize', c
   resize: both;
 }
 .fw-collapsed { resize: none; min-height: 0; }
+.fw-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fw-bar {
   flex: 0 0 auto;
   display: flex;

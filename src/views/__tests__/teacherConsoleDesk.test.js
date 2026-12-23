@@ -34,7 +34,7 @@ vi.mock('../../composables/useTeacherConsole.js', () => ({
   }),
 }))
 vi.mock('../../composables/useRemoteTable.js', () => ({
-  useRemoteTable: () => ({ connectionStatus: ref('connected'), sessionClosed: ref(false), join: () => {}, leave: () => {} }),
+  useRemoteTable: () => ({ connectionStatus: ref('connected'), sessionClosed: ref(false), roster: ref([]), join: () => {}, leave: () => {} }),
 }))
 vi.mock('../../composables/useUserStore.js', () => ({
   useUserStore: () => ({ currentUser: ref({ id: 'teacher' }), initialize: () => {} }),
@@ -51,6 +51,7 @@ vi.mock('../../composables/useClassVideo.js', async () => {
   const { reactive } = await import('vue')
   const video = reactive(videoState)
   return {
+    needsHearing: () => false,
     useClassVideo: () => ({
       video, startClassVideo: async () => {}, endClassVideo: async () => {}, republish: () => {},
       toggle: (k) => { calls.push(['video', k]); if (k === 'share') video.share = { ...video.share, sending: !video.share.sending } },
@@ -92,6 +93,19 @@ describe('teacher console desk', () => {
     const seatNed = w.findAll('.tc-seat-menu button').find((b) => b.text() === 'Seat Ned')
     await seatNed.trigger('click')
     expect(calls).toEqual([['next'], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    w.unmount()
+  }, 20_000)
+
+  it('📸 on a seated student opens the picture viewer', async () => {
+    const w = await mountConsole()
+    await w.find('.bg-label[data-seat="S"]').trigger('click')
+    const shot = w.findAll('.tc-seat-menu button').find((b) => b.text().startsWith('📸'))
+    expect(shot.text()).toBe('📸 See Ana’s screen')
+    await shot.trigger('click')
+    expect(w.find('.pv-card').exists()).toBe(true)
+    expect(w.find('.pv-card h3').text()).toBe('📸 Ana’s screen')
+    // no roster here: it says it couldn't find them rather than waiting
+    expect(w.find('.pv-error').text()).toMatch(/Couldn’t find Ana’s connection/)
     w.unmount()
   }, 20_000)
 
