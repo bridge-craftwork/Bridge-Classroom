@@ -104,8 +104,8 @@ describe('teacher console desk', () => {
     await shot.trigger('click')
     expect(w.find('.pv-card').exists()).toBe(true)
     expect(w.find('.pv-card h3').text()).toBe('📸 Ana’s screen')
-    // no roster here: it says it couldn't find them rather than waiting
-    expect(w.find('.pv-error').text()).toMatch(/Couldn’t find Ana’s connection/)
+    // asked by table and seat; this test's socket is offline, so it says so
+    expect(w.find('.pv-error').text()).toMatch(/Not connected to the class/)
     w.unmount()
   }, 20_000)
 
