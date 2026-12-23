@@ -11,11 +11,22 @@ export const STAGE_WS = WS_URL
 export const blobUrl = (hash) => `${STAGE_HTTP}/stage/blob/${hash}`
 
 export function emptyStage() {
-  return { doc: null, page: 0, strokes: {}, presenter: false, view: null, focus: 'tables', video: null }
+  return { doc: null, page: 0, strokes: {}, presenter: false, view: null, focus: 'tables', video: null, feature: null }
 }
 
-/** Where the console's Present | Screen | Tables switch can send the class. */
-export const FOCI = ['present', 'screen', 'tables']
+/** Where the console's Present | Screen | Tables | Featured switch can send the class. */
+export const FOCI = ['present', 'screen', 'tables', 'feature']
+
+export const SEATS = ['N', 'E', 'S', 'W']
+/** The hands the class sees at a featured table until the teacher changes it. */
+export const FEATURE_SHOW = ['N', 'S']
+
+/** The featured table, `{table, show}`, or null. */
+export function cleanFeature(f) {
+  if (!f || typeof f.table !== 'string' || !f.table) return null
+  const show = Array.isArray(f.show) ? SEATS.filter((s) => f.show.includes(s)) : FEATURE_SHOW
+  return { table: f.table, show }
+}
 
 /** The class video's join details, `{session, token}`, or null. */
 const cleanVideo = (v) => (v && typeof v.session === 'string' && typeof v.token === 'string' ? { session: v.session, token: v.token } : null)
@@ -30,8 +41,10 @@ export function applyStageFrame(state, msg) {
     const s = msg.t === 'stage' ? msg : msg.stage || {}
     // `focus`: where the console's switch sends the class (a service without
     // the switch: the stage whenever something is on it)
-    const focus = FOCI.includes(s.focus) ? s.focus : s.doc ? 'present' : 'tables'
-    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null, focus, video: cleanVideo(s.video) }
+    const feature = cleanFeature(s.feature)
+    let focus = FOCI.includes(s.focus) ? s.focus : s.doc ? 'present' : 'tables'
+    if (focus === 'feature' && !feature) focus = 'tables'
+    return { doc: s.doc || null, page: s.page || 0, strokes: s.strokes || {}, presenter: !!s.presenter, view: s.view || null, focus, video: cleanVideo(s.video), feature: focus === 'feature' ? feature : null }
   }
   if (msg.t !== 'stage_ev') return state
   const key = String(msg.page)
@@ -49,7 +62,16 @@ export function applyStageFrame(state, msg) {
       return { ...state, strokes: next }
     }
     case 'presenter': return { ...state, presenter: !!msg.connected }
-    case 'focus': return FOCI.includes(msg.focus) ? { ...state, focus: msg.focus } : state
+    case 'focus': {
+      if (!FOCI.includes(msg.focus)) return state
+      const feature = msg.focus === 'feature' ? cleanFeature(msg.feature) : null
+      if (msg.focus === 'feature' && !feature) return state
+      return { ...state, focus: msg.focus, feature }
+    }
+    case 'feature': {
+      const feature = cleanFeature(msg.feature)
+      return feature && state.focus === 'feature' ? { ...state, feature } : state
+    }
     case 'video': return { ...state, video: cleanVideo(msg.video) }
     default: return state
   }

@@ -11,6 +11,9 @@
       <button v-if="stage.video" role="tab" :aria-selected="view === 'screen'" :class="{ on: view === 'screen' }" @click="view = 'screen'">
         🖥 Shared window
       </button>
+      <button v-if="watchFeatured" role="tab" :aria-selected="view === 'featured'" :class="{ on: view === 'featured' }" @click="view = 'featured'">
+        ⭐ {{ tableName(stage.feature.table) }}
+      </button>
       <button role="tab" :aria-selected="view === 'table'" :class="{ on: view === 'table' }" @click="view = 'table'">My table</button>
       <span v-if="view === 'stage'" class="so-name">{{ stage.doc?.name }}<template v-if="stage.doc && stage.doc.pages > 1"> · page {{ stage.page }} of {{ stage.doc.pages }}</template></span>
     </div>
@@ -18,7 +21,11 @@
       <StageView :doc="stage.doc" :page="stage.page" :view="stage.view" smooth :strokes="stage.strokes[String(stage.page)] || []" />
     </div>
     <div v-show="live && view === 'screen'" ref="screenAnchor" class="so-stage so-screen"></div>
+    <div v-if="watchFeatured" v-show="view === 'featured'" class="so-featured">
+      <FeaturedTable />
+    </div>
     <div v-show="!live || view === 'table'" class="so-table">
+      <p v-if="amFeatured" class="so-featured-note">⭐ Your table is featured: the class is watching your play. Play as usual.</p>
       <slot />
     </div>
   </div>
@@ -28,21 +35,31 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useStage } from '../../composables/useStage.js'
 import { useClassVideo } from '../../composables/useClassVideo.js'
+import { useRemoteTable } from '../../composables/useRemoteTable.js'
+import { tableName } from '../../utils/consoleScene.js'
 import StageView from './StageView.vue'
+import FeaturedTable from './FeaturedTable.vue'
 
 const { stage } = useStage()
 const { screen } = useClassVideo()
+const { tableId, yourSeats } = useRemoteTable()
 const screenAnchor = ref(null)
-const live = computed(() => !!stage.value.doc || !!stage.value.video)
+// The teacher featured a table: its players play on (and are told), the rest watch it.
+const amFeatured = computed(() => stage.value.focus === 'feature' && !!stage.value.feature && stage.value.feature.table === tableId.value && (yourSeats.value || []).length > 0)
+const watchFeatured = computed(() => stage.value.focus === 'feature' && !!stage.value.feature && !amFeatured.value)
+const live = computed(() => !!stage.value.doc || !!stage.value.video || watchFeatured.value)
 // The console's Present | Screen | Tables switch sends everyone one way; a
 // student can still peek at the others (finishing a hand while listening).
-const VIEW = { present: 'stage', screen: 'screen', tables: 'table' }
-const view = ref(VIEW[stage.value.focus] || 'table')
-watch(() => stage.value.focus, (f) => { view.value = VIEW[f] || 'table' })
+const VIEW = { present: 'stage', screen: 'screen', tables: 'table', feature: 'featured' }
+const where = () => (stage.value.focus === 'feature' && !watchFeatured.value ? 'table' : VIEW[stage.value.focus] || 'table')
+const view = ref(where())
+// a new switch position, or a different table featured (or this one)
+watch([() => stage.value.focus, () => stage.value.feature?.table, amFeatured], () => { view.value = where() })
 // A tab whose content has gone away: back to the table.
 watch([() => !!stage.value.doc, () => !!stage.value.video], ([doc, vid]) => {
   if ((view.value === 'stage' && !doc) || (view.value === 'screen' && !vid)) view.value = 'table'
 })
+watch(watchFeatured, (on) => { if (!on && view.value === 'featured') view.value = 'table' })
 // Where the class video draws the teacher's shared window.
 watch([screenAnchor, () => live.value && view.value === 'screen'], ([el, show]) => {
   screen.anchor = el
@@ -61,4 +78,5 @@ onBeforeUnmount(() => { screen.anchor = null; screen.show = false })
 .so-name { margin-left: 10px; color: #5d6862; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .so-stage { height: calc(100vh - 110px); min-height: 320px; padding: 12px; background: #2b332e; box-sizing: border-box; display: flex; flex-direction: column; }
 .so-table { flex: 1; }
+.so-featured-note { margin: 0; padding: 8px 14px; background: #fff6d6; border-bottom: 1px solid #ecd98f; color: #5a4a10; font-size: 16px; font-weight: 600; }
 </style>

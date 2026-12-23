@@ -109,8 +109,11 @@ const DEAL_RE = /^[NESW]:\S+(\s+\S+){3}$/
 const PARTNER = { N: 'S', S: 'N', E: 'W', W: 'E' }
 
 /** The table the recording follows: Table 1 (the lowest number), or the first. */
-export function recordedTable(lobby) {
+export function recordedTable(lobby, featured = null) {
   const tables = (lobby?.tables || []).filter((t) => DEAL_RE.test(String(t.deal || '').trim()))
+  // a featured table is what the class watches
+  const f = featured && tables.find((t) => t.table_id === featured)
+  if (f) return f
   const num = (t) => Number(String(t.table_id).match(/-t(\d+)$/)?.[1] ?? Infinity)
   return tables.slice().sort((a, b) => num(a) - num(b))[0] || null
 }
@@ -118,9 +121,10 @@ export function recordedTable(lobby) {
 /**
  * A lobby table as the scene a student at `viewer` sees: their own hand, and
  * dummy once the opening lead is down (both North and South when South is
- * dummy); the players' names made up.
+ * dummy); the players' names made up. `shown` (a featured table): the hands
+ * the teacher shows the class instead, with dummy after the lead.
  */
-export function recordTableScene(t, { alias = (n) => n, viewer = 'S' } = {}) {
+export function recordTableScene(t, { alias = (n) => n, viewer = 'S', shown = null } = {}) {
   if (!t) return null
   const auction = t.auction || []
   const dealer = t.dealer || 'N'
@@ -128,9 +132,9 @@ export function recordTableScene(t, { alias = (n) => n, viewer = 'S' } = {}) {
   const played = t.plays || []
   // Dummy once the lead is down; and when South is dummy, North's hand too
   // (someone watching wants to see declarer play it).
-  const show = [viewer]
+  const show = shown ? [...shown] : [viewer]
   if (contract && played.length) {
-    for (const s of [PARTNER[contract.declarer], PARTNER[viewer] === contract.declarer ? contract.declarer : null]) {
+    for (const s of [PARTNER[contract.declarer], !shown && PARTNER[viewer] === contract.declarer ? contract.declarer : null]) {
       if (s && !show.includes(s)) show.push(s)
     }
   }
