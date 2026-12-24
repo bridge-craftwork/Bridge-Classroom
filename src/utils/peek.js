@@ -78,6 +78,10 @@ export async function captureWindow() {
     const { domToCanvas } = await import('modern-screenshot')
     const root = document.documentElement
     const canvas = await domToCanvas(root, {
+      // leave out the class video: Zoom's players and their GPU canvases are
+      // what a picture can't copy (it came out blank at best, and none of the
+      // class's pictures arrived on 2026-12-23, when everyone had video on)
+      filter: (node) => !SKIP_IN_SHOT.test(node?.nodeName || ''),
       width: w,
       height: h,
       scale: shotScale(w, dpr),
@@ -100,6 +104,9 @@ export async function captureWindow() {
     freeze.remove()
   }
 }
+
+/** Elements a picture leaves out: video and what draws it. */
+export const SKIP_IN_SHOT = /^(VIDEO|VIDEO-PLAYER|VIDEO-PLAYER-CONTAINER|IFRAME)$/i
 
 /** A file name for a saved picture: "Ana Lopez screen 2026-12-22 14.05.09.jpg". */
 export function shotFileName(name, at = new Date()) {
