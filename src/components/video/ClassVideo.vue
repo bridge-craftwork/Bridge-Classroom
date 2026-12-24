@@ -33,6 +33,7 @@
       :storage-key="'cv-window-' + role"
     >
       <template #actions>
+        <span v-if="video.phase === 'on' && video.speaking?.length" class="cv-speaking" :title="'Zoom hears: ' + video.speaking.join(', ')">🔊 {{ video.speaking.join(', ') }}</span>
         <button v-if="hearing && video.collapsed" class="on" title="The browser didn’t start the class’s sound: click to hear it" @click="hear">🔊 Hear</button>
         <button v-if="role === 'student' && video.phase === 'on'" title="Leave the video" @click="leave">Leave</button>
         <button v-if="role === 'teacher' && video.phase === 'on' && !video.away" title="Mute everyone in the class (they can unmute themselves). To mute one person, or ask them to unmute, click the microphone on their picture." @click="muteAll">Mute all</button>
@@ -365,4 +366,5 @@ onBeforeUnmount(() => {
 .cv-join p { margin: 0; }
 .cv-status { position: absolute; left: 6px; right: 6px; top: 6px; margin: 0; z-index: 5; padding: 3px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #e5e7eb; font-size: 12px; }
 .cv-status.err { background: rgb(185 28 28 / 0.9); color: #fff; }
+.cv-speaking { align-self: center; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 999px; background: #15803d; color: #fff; font-size: 13px; font-weight: 700; }
 </style>

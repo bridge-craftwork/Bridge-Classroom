@@ -118,7 +118,7 @@ export function describeZoomError(e) {
  * @param hooks.onAudio({joined, muted, speakerOnly})
  * @param hooks.onAudioBlocked()   the browser didn't let the class's sound play (autoplay): a click must start it
  */
-export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio, onAskUnmute, onAudioBlocked } = {}) {
+export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, onAudio, onAskUnmute, onAudioBlocked, onSpeaking } = {}) {
   let ZoomVideo, VideoQuality
   let client = null
   let stream = null
@@ -283,16 +283,35 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
     onParticipants?.(users.map((u) => ({ id: u.userId, name: u.displayName, host: u.isHost, video: u.bVideoOn, mic: micState(u) })))
   }
 
-  // Who is talking: a green ring for a moment.
+  // Who is talking: a green ring, and their name in the window's title bar.
+  // Zoom says so only when the talker changes, so a steady noise (a ticking
+  // clock) lit the ring for a moment and then nothing (Rick, 2026-12-23): the
+  // ring stays until someone else talks or 8 seconds of quiet pass.
   const speaking = new Map()
+  let talkers = []
+  function reportSpeaking() {
+    onSpeaking?.(talkers.map((id) => { try { return client?.getUser(id)?.displayName || '' } catch { return '' } }).filter(Boolean))
+  }
   function markSpeakers(list) {
-    for (const { userId } of list || []) {
-      const tile = tileFor(userId)
-      if (!tile) continue
-      tile.classList.add('speaking')
-      clearTimeout(speaking.get(userId))
-      speaking.set(userId, setTimeout(() => tile.classList.remove('speaking'), 1200))
+    const now = (list || []).map((s) => s.userId)
+    for (const id of talkers) {
+      if (now.includes(id)) continue
+      clearTimeout(speaking.get(id))
+      speaking.delete(id)
+      tileFor(id)?.classList.remove('speaking')
     }
+    talkers = now
+    for (const userId of now) {
+      tileFor(userId)?.classList.add('speaking')
+      clearTimeout(speaking.get(userId))
+      speaking.set(userId, setTimeout(() => {
+        tileFor(userId)?.classList.remove('speaking')
+        speaking.delete(userId)
+        talkers = talkers.filter((t) => t !== userId)
+        reportSpeaking()
+      }, 8000))
+    }
+    reportSpeaking()
   }
 
   function reportShare() {
@@ -627,6 +646,8 @@ export function createClassVideo({ onStatus, onParticipants, onCamera, onShare, 
       clearTimeout(sayTimer)
       speaking.forEach((t) => clearTimeout(t))
       speaking.clear()
+      talkers = []
+      onSpeaking?.([])
       if (mountEl) mountEl.innerHTML = ''
       if (shareMount) shareMount.innerHTML = ''
       previewEl = null

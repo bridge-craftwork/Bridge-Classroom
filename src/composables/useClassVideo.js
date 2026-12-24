@@ -27,6 +27,7 @@ const video = reactive({
   audioBlocked: false, // the browser held back the class's sound (autoplay): "Click to hear the class"
   collapsed: false, // the video window is hidden (kept here so a remount doesn't pop it open)
   background: savedBackground(), // null | 'blur' | data: URL
+  speaking: [], // who Zoom last heard (names), for the title bar
   away: false, // this person has stepped away (camera, mic and speakers off)
   askUnmute: false, // student: the teacher asked them to unmute
 })
@@ -51,6 +52,7 @@ function hooks() {
     onAudio: (a) => { video.audio = { speakerOnly: false, ...a }; video.micOn = a.joined && !a.muted; if (video.micOn) video.askUnmute = false },
     onAskUnmute: () => { video.askUnmute = true },
     onAudioBlocked: () => { video.audioBlocked = true },
+    onSpeaking: (names) => { video.speaking = names },
   }
 }
 
