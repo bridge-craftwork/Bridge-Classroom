@@ -33,6 +33,16 @@ describe('servedScene', () => {
     expect(s.diverged).toEqual({ 0: '1D' })
     expect(s.panel.narrative).toBe('Waiting for West (bot) to call…')
   })
+  it('a bot’s turn with the bots stopped says paused, not thinking', () => {
+    const t = { ...base, auction: ['1C'], nextToAct: 'W', botThinking: true }
+    expect(servedScene(t).thinking).toBe('W')
+    const s = servedScene({ ...t, botsPaused: true })
+    expect(s.thinking).toBe(null)
+    expect(s.paused).toBe('W')
+    expect(s.panel.narrative).toBe('The bots are paused. West (bot) will call when your teacher starts them.')
+    // the file's auction goes in by itself, stopped or not
+    expect(servedScene({ ...t, botsPaused: true, boardMode: 'play-only' }).paused).toBe(null)
+  })
   it('play: the deal is rebuilt from what is left plus what was played; dummy shows after the lead', () => {
     const played = ['SK', 'S3', 'S7', 'S5']
     const left = { ...FULL, W: hand('QT98', 'T95', 'T84', 'A3'), N: hand('6', 'AJ3', 'K52', 'KQJ62'), E: hand('42', '8762', '9763', '54'), S: hand('AJ', 'KQ4', 'AQJ', 'T987') }

@@ -13,8 +13,10 @@ export const MAX_SHOT_CHARS = 3_000_000
 /** Widest picture sent, in pixels. */
 export const MAX_SHOT_W = 1600
 
-/** How long the console waits for a picture. */
-export const PEEK_TIMEOUT_MS = 10_000
+/** How long the console waits for a picture (a slow Chromebook can take a while). */
+export const PEEK_TIMEOUT_MS = 30_000
+/** How long the student's page tries before it says it couldn't. */
+export const CAPTURE_DEADLINE_MS = 20_000
 
 /** The scale to draw a window `w` CSS pixels wide at: sharp on a retina screen, at most MAX_SHOT_W wide. */
 export function shotScale(w, dpr = 1) {
@@ -76,6 +78,10 @@ export async function captureWindow() {
     const { domToCanvas } = await import('modern-screenshot')
     const root = document.documentElement
     const canvas = await domToCanvas(root, {
+      // leave out the class video: Zoom's players and their GPU canvases are
+      // what a picture can't copy (it came out blank at best, and none of the
+      // class's pictures arrived on 2026-12-23, when everyone had video on)
+      filter: (node) => !SKIP_IN_SHOT.test(node?.nodeName || ''),
       width: w,
       height: h,
       scale: shotScale(w, dpr),
@@ -98,6 +104,9 @@ export async function captureWindow() {
     freeze.remove()
   }
 }
+
+/** Elements a picture leaves out: video and what draws it. */
+export const SKIP_IN_SHOT = /^(VIDEO|VIDEO-PLAYER|VIDEO-PLAYER-CONTAINER|IFRAME)$/i
 
 /** A file name for a saved picture: "Ana Lopez screen 2026-12-22 14.05.09.jpg". */
 export function shotFileName(name, at = new Date()) {

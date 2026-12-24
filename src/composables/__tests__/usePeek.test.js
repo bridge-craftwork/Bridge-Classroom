@@ -58,6 +58,19 @@ describe('usePeek', () => {
     close()
   })
 
+  it('a picture that never finishes is given up on, and the next request is answered', async () => {
+    vi.useFakeTimers()
+    let calls = 0
+    const stop = answerPeeks(() => (++calls === 1 ? new Promise(() => {}) : Promise.resolve({ image: 'data:image/jpeg;base64,B', w: 1, h: 1, dpr: 1, ua: 'CrOS' })))
+    const first = deliver({ t: 'peek', id: 'p1' })
+    await vi.advanceTimersByTimeAsync(20_000)
+    await first
+    expect(sent.at(-1)).toMatchObject({ t: 'peek_shot', id: 'p1', image: null, error: expect.stringMatching(/over 20 seconds/) })
+    await deliver({ t: 'peek', id: 'p2' })
+    expect(sent.at(-1)).toMatchObject({ t: 'peek_shot', id: 'p2', image: 'data:image/jpeg;base64,B' })
+    stop()
+  })
+
   it('a lobby student by sub; the service’s refusal and the timeout are shown', async () => {
     vi.useFakeTimers()
     const { peekView, peek, close } = usePeek()
@@ -66,9 +79,9 @@ describe('usePeek', () => {
     await deliver({ t: 'error', code: 'rate_limited', msg: 'slow down' })
     expect(peekView.error).toMatch(/too quick/)
     peek({ sub: 'g7' }, 'Ned')
-    vi.advanceTimersByTime(10_000)
+    vi.advanceTimersByTime(30_000)
     expect(peekView.waiting).toBe(false)
-    expect(peekView.error).toMatch(/No picture from Ned after 10 seconds/)
+    expect(peekView.error).toMatch(/No picture from Ned after 30 seconds/)
     close()
   })
 

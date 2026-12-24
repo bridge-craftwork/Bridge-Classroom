@@ -8,7 +8,7 @@
 
 import { reactive } from 'vue'
 import { useTableSocket } from './useTableSocket.js'
-import { captureWindow, PEEK_TIMEOUT_MS } from '../utils/peek.js'
+import { captureWindow, PEEK_TIMEOUT_MS, CAPTURE_DEADLINE_MS } from '../utils/peek.js'
 
 const socket = useTableSocket()
 
@@ -24,7 +24,13 @@ export function answerPeeks(capture = captureWindow) {
     if (msg?.t !== 'peek' || !msg.id || busy) return
     busy = true
     try {
-      const shot = await capture()
+      // a picture that never finishes would leave the teacher waiting and block
+      // every later request: give up after a while and say so
+      let late
+      const shot = await Promise.race([
+        capture(),
+        new Promise((_, no) => { late = setTimeout(() => no(new Error(`the picture took over ${CAPTURE_DEADLINE_MS / 1000} seconds`)), CAPTURE_DEADLINE_MS) }),
+      ]).finally(() => clearTimeout(late))
       socket.send({ t: 'peek_shot', id: msg.id, ...shot })
     } catch (e) {
       console.warn('[peek] couldn’t take the picture', e)
@@ -111,7 +117,7 @@ function peek(target, name = '') {
   timer = setTimeout(() => {
     if (!peekView.waiting) return
     peekView.waiting = false
-    peekView.error = `No picture from ${peekView.name} after ${Math.round(PEEK_TIMEOUT_MS / 1000)} seconds. Their page may be an older version (ask them to reload), or their connection dropped.`
+    peekView.error = `No picture from ${peekView.name} after ${Math.round(PEEK_TIMEOUT_MS / 1000)} seconds. Their connection may have dropped, or their page is an older version: ask them to reload.`
   }, PEEK_TIMEOUT_MS)
 }
 
