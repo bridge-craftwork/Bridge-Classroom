@@ -153,8 +153,9 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     // at review the components show the hands as dealt, each card numbered by
     // its trick, with the trick-by-trick list beside the double dummy table
     played: contract ? plays : [],
-    viewer,
-    orientation: 'viewer',
+    // a watcher isn't at the table: seats by compass, not You / Partner / LHO
+    viewer: kibitzer ? null : viewer,
+    orientation: kibitzer ? 'compass' : 'viewer',
     show,
     counts,
     stage,
@@ -180,7 +181,8 @@ export function servedHumanSeats(t) {
 
 function chrome(t, role, stage) {
   const left = [
-    { t: 'button', text: '‹ Leave table', id: 'leave' },
+    // in a class, leaving the page leaves the class, not just this table
+    { t: 'button', text: t.inClass ? '‹ Leave class' : '‹ Leave table', id: 'leave' },
     { t: 'title', text: t.tableTitle || 'Table', sub: t.setLabel || undefined },
   ]
   if (t.botMode && Object.values(t.seats || {}).some((o) => !o || o.kind === 'bot')) left.push({ t: 'badge', text: `bots: ${t.botMode}`, tone: 'info' })

@@ -167,6 +167,7 @@ const table = computed(() => ({
   hideAuction: !!relay.value('auction.hide', here.value),
   hideLastTrick: !!relay.value('trick.hideLast', here.value),
   canHelp: !!classInfo.value && !!srv.yourSeat,
+  inClass: !!classInfo.value,
   helpAsked: !!helpAsked.value,
   canChat: !!srv.tableId,
   chatUnread: chatUnread.value,

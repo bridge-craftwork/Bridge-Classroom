@@ -631,8 +631,11 @@ function onDeskEvent(ev) {
     case 'desklayout':
       density.value = ev.value
       return
+    // choosing where students sit seats everyone waiting in the lobby now
     case 'seatpolicy':
-      return console_.setSeatPolicy(ev.value)
+      console_.setSeatPolicy(ev.value)
+      if (ev.value !== 'manual' && (lobby.value?.kibitzers || []).some((k) => !k.parked)) console_.seatStudents()
+      return
     case 'botmode':
       return console_.setBotMode(ev.value)
     // The board script (Source tab): the service runs the file's auction and
