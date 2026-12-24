@@ -35,7 +35,7 @@ export function resultText(result) {
 }
 
 /** One lobby table as a console tile; null while it has no deal to draw. */
-export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null, help = null } = {}) {
+export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null, help = null, menu = null } = {}) {
   if (!t || !DEAL_RE.test(String(t.deal || '').trim())) return null
   const out = {
     name: tableName(t.table_id),
@@ -51,6 +51,12 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
     waitingSec,
   }
   if (help) out.help = help // the seat that asked for help
+  // this table's bots (▶/⏸ on its strip): stopped by its own switch or the master's
+  if (typeof t.bots_stopped === 'boolean') {
+    out.bots = t.bots_stopped ? 'stop' : 'run'
+    out.botsLocal = t.bots_local != null
+  }
+  if (menu) out.menu = menu
   if (t.phase === 'complete') {
     out.stage = 'review'
     out.result = resultText(t.result)
@@ -135,8 +141,14 @@ export function consoleScene(lobby, opts = {}) {
   const label = { present: 'Present', screen: 'Screen', tables: 'Tables', feature: 'Featured' }
   const where = { present: 'the stage', screen: 'the screen', tables: 'the tables', feature: 'the tables' }
   const helps = opts.help || []
+  const many = (lobby?.tables || []).length > 1
+  // the ⋯ menu's own entries: feature the table, remove it (when another is left)
+  const tileMenu = (t) => [
+    feature?.table === t.table_id ? { id: 'unfeature', label: 'Stop featuring this table' } : { id: `feature-table:${t.table_id}`, label: 'Feature this table' },
+    ...(many ? [{ id: `remove-table:${t.table_id}`, label: 'Remove this table' }] : []),
+  ]
   const tables = (lobby?.tables || [])
-    .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias, help: helps.find((h) => h.tableId === t.table_id)?.seat }))
+    .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias, help: helps.find((h) => h.tableId === t.table_id)?.seat, menu: tileMenu(t) }))
     .filter(Boolean)
   const kibitzers = lobby?.kibitzers || []
   const waiting = kibitzers.filter((k) => !k.parked)
@@ -166,6 +178,9 @@ export function consoleScene(lobby, opts = {}) {
             title: 'Look at the other side yourself; the class stays where it is' }]
         : []),
       ...(shows !== 'tables' ? [] : [{ t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density }]),
+      // the master Start/Stop for every table's bots (a class starts stopped); pressing it resyncs each table
+      { t: 'button', id: 'pause-bots', text: settings.botsPaused ? '▶ Start bots' : '⏸ Stop bots', style: settings.botsPaused ? 'primary' : undefined,
+        title: settings.botsPaused ? 'Start the bots at every table' : 'Stop the bots at every table' },
       { t: 'button', id: 'video', text: videoOn ? '🎥 Video on' : opts.video === 'joining' ? '🎥 Starting…' : '🎥 Video', style: videoOn ? 'primary' : undefined, title: 'The class video: cameras, microphones, and sharing a window (Zoom)' },
       { t: 'button', text: opts.ipad ? '📱 iPad ✓' : '📱 iPad…', style: opts.ipad ? 'primary' : undefined, id: 'present', title: 'Present from lesson-stage on your iPad (or a second screen): get a pairing code' },
       { t: 'button', text: opts.copied ? 'Copied ✓' : '🔗 Link', id: 'copy-link', title: 'Copy the class link for students' },
@@ -264,7 +279,8 @@ export function consoleScene(lobby, opts = {}) {
       id: 'bots', label: 'Bots', title: 'Bots',
       act: 'botmode',
       options: BOT_MODES.map((b) => ({ label: b.label, value: b.key, on: settings.botMode === b.key })),
-      buttons: [{ id: 'pause-bots', label: settings.botsPaused ? '▶ Resume bots' : '⏸ Pause bots', style: settings.botsPaused ? 'primary' : undefined }],
+      lines: ['▶ Start bots / ⏸ Stop bots on the bar runs or stops every table, and puts back any table you started or stopped on its own (its ▶ / ⏸ Bots button). Bidding or playing for a bot stops that table’s bots.'],
+      buttons: [{ id: 'pause-bots', label: settings.botsPaused ? '▶ Start bots at every table' : '⏸ Stop bots at every table', style: settings.botsPaused ? 'primary' : undefined }],
     },
   ]
 

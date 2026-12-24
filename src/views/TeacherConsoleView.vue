@@ -682,6 +682,8 @@ function onAction(id, t) {
     if (!window.confirm(`Remove ${tableName(tableId)}? Anyone there goes back to the lobby.`)) return
     return console_.removeTable(tableId)
   }
+  if (String(id).startsWith('feature-table:')) return featureTable(String(id).slice('feature-table:'.length))
+  if (id === 'unfeature') return stage.value.feature?.table && featureTable(stage.value.feature.table)
   if (String(id).startsWith('help-done:')) {
     const [, tableId, seat] = id.split(':')
     return helpDone(tableId, seat)
@@ -706,6 +708,7 @@ function onAction(id, t) {
     case 'reseat-all': return console_.reseatAll()
     case 'spawn': return spawnStudents()
     case 'pause-bots': return console_.pauseBots(!settings.value.botsPaused)
+    case 'table-bots': return t && console_.tableBots(t.table_id, !!t.bots_stopped)
     case 'watch': return t && watchTable(t.table_id)
     case 'restart': return notYet('Restarting a table’s deal')
     case 'undo': return notYet('Undo for a table')

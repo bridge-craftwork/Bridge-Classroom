@@ -220,3 +220,20 @@ describe('seating as small tables', () => {
   })
 })
 
+
+describe('bots: a master switch and one per table', () => {
+  const lob = (tables) => ({ tables: tables.map((x, i) => ({ table_id: `s-t${i + 1}`, deal: 'N:AKQJ.T98.765.432 T98.765.432.AKQJ 765.432.AKQJ.T98 432.AKQJ.T98.765', seats: {}, ...x })) })
+  it('each table shows its bots and its own setting; the bar has the master', () => {
+    const sc = consoleScene(lob([{ bots_stopped: true }, { bots_stopped: false, bots_local: true }]), { settings: { botsPaused: true } })
+    expect(sc.tables.map((t) => [t.bots, t.botsLocal])).toEqual([['stop', false], ['run', true]])
+    const master = sc.chrome.right.find((p) => p.id === 'pause-bots')
+    expect(master.text).toBe('▶ Start bots')
+    expect(consoleScene(lob([{}]), { settings: { botsPaused: false } }).chrome.right.find((p) => p.id === 'pause-bots').text).toBe('⏸ Stop bots')
+  })
+  it('the ⋯ menu features a table, and removes one while another is left', () => {
+    const two = consoleScene(lob([{}, {}]), { mode: 'feature', feature: { table: 's-t2', show: ['N', 'S'] } })
+    expect(two.tables[0].menu.map((m) => m.id)).toEqual(['feature-table:s-t1', 'remove-table:s-t1'])
+    expect(two.tables[1].menu[0]).toEqual({ id: 'unfeature', label: 'Stop featuring this table' })
+    expect(consoleScene(lob([{}]), {}).tables[0].menu.map((m) => m.id)).toEqual(['feature-table:s-t1'])
+  })
+})

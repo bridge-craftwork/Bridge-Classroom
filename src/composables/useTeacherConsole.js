@@ -172,8 +172,13 @@ function playFor(tableId, card) {
   return socket.send({ t: 'play', table: tableId, card })
 }
 
+// The master Start/Stop for every table's bots; pressing it resyncs each table.
 function pauseBots(on) {
   return socket.send({ t: 'pause_bots', on: !!on })
+}
+// One table's bots: true runs them, false stops them, null follows the master again.
+function tableBots(tableId, on) {
+  return socket.send({ t: 'table_bots', table: tableId, on })
 }
 
 // Advance one table to its next board.
@@ -245,6 +250,7 @@ export function useTeacherConsole() {
     setBoardMode,
     setSeatHot,
     pauseBots,
+    tableBots,
     bidFor,
     playFor,
     forceAdvance,
