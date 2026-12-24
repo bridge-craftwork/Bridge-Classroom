@@ -152,7 +152,7 @@ export function consoleScene(lobby, opts = {}) {
         : { t: 'source', text: 'No deal loaded', sub: 'Pick a deal source' },
       { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
       { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
-      { t: 'button', text: deck.loaded ? 'Deal source…' : 'Load deal source…', id: 'change-source' },
+      { t: 'button', text: deck.loaded ? 'Deal source…' : 'Load deals…', id: 'change-source', title: 'Choose the deals for the tables' },
     ],
     right: [
       // where the whole class looks: the stage, the teacher's shared window, or their tables
@@ -166,12 +166,12 @@ export function consoleScene(lobby, opts = {}) {
             title: 'Look at the other side yourself; the class stays where it is' }]
         : []),
       ...(shows !== 'tables' ? [] : [{ t: 'seg', act: 'desklayout', items: ['4-up', 'Summary'], active: density }]),
-      { t: 'button', id: 'video', text: videoOn ? '🎥 Video on' : opts.video === 'joining' ? '🎥 Starting…' : '🎥 Class video', style: videoOn ? 'primary' : undefined, title: 'The class video: cameras, microphones, and sharing a window (Zoom)' },
-      { t: 'button', text: opts.ipad ? '📱 iPad connected' : '📱 Pair iPad…', style: opts.ipad ? 'primary' : undefined, id: 'present', title: 'Present from lesson-stage on your iPad (or a second screen): get a pairing code' },
-      { t: 'button', text: opts.copied ? 'Link copied ✓' : '🔗 Class link', id: 'copy-link', title: 'Copy the class link for students' },
+      { t: 'button', id: 'video', text: videoOn ? '🎥 Video on' : opts.video === 'joining' ? '🎥 Starting…' : '🎥 Video', style: videoOn ? 'primary' : undefined, title: 'The class video: cameras, microphones, and sharing a window (Zoom)' },
+      { t: 'button', text: opts.ipad ? '📱 iPad ✓' : '📱 iPad…', style: opts.ipad ? 'primary' : undefined, id: 'present', title: 'Present from lesson-stage on your iPad (or a second screen): get a pairing code' },
+      { t: 'button', text: opts.copied ? 'Copied ✓' : '🔗 Link', id: 'copy-link', title: 'Copy the class link for students' },
       { t: 'button', text: 'End', style: 'danger', id: 'end', title: 'End the class session' },
     ],
-    lines: { wide: 2, standard: 2, tall: 2 }, // two lines: the bar no longer fits on one
+    lines: { wide: 1, standard: 1, tall: 2 }, // compact: one line (Tall wraps onto two)
   }
 
   // each can be dragged to a seat (bridge-gallery's drag.js)
@@ -218,11 +218,7 @@ export function consoleScene(lobby, opts = {}) {
       groups: [
         // Where students sit: who goes in which chair. Separate from the Source
         // tab's hot seat, which turns the boards and never moves anyone.
-        {
-          head: 'Where students sit', act: 'seatpolicy',
-          note: 'For students who arrive or are seated from the lobby. Reseat everyone to move those already seated.',
-          options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
-        },
+        ...seatingGroups(settings.seatPolicy),
         {
           head: 'Feature a table', act: 'feature',
           note: 'The other tables watch it instead of their own; its players play on. Click it again to send the class back to their tables.',
@@ -279,6 +275,7 @@ export function consoleScene(lobby, opts = {}) {
     orientation: 'compass',
     seating: true, // people can be dragged between seats and the lobby
     density: density === 'Summary' ? 'summary' : '4up',
+    compact: true, // smaller controls, one-line bar, choices as chips (Rick, 2026-12-23)
     chrome,
     tables,
     panel: { tabs },
@@ -286,6 +283,50 @@ export function consoleScene(lobby, opts = {}) {
 }
 
 const FEATURE_SEATS = [['N', 'North'], ['E', 'East'], ['S', 'South'], ['W', 'West']]
+
+// Where students sit, as small tables: which seats a table's students fill
+// (one, a partnership, all four, or manual), then for two or four whether
+// every table gets one before any gets a second, or a table fills first.
+const SEAT_SHAPES = [
+  { seats: ['N'], label: 'One per table: North', spread: 'one_per_north' },
+  { seats: ['E'], label: 'One per table: East', spread: 'one_per_east' },
+  { seats: ['S'], label: 'One per table: South', spread: 'one_per_south' },
+  { seats: ['W'], label: 'One per table: West', spread: 'one_per_west' },
+  { seats: ['N', 'S'], label: 'Two per table: North and South', spread: 'two_per_ns', fill: 'pairs_ns' },
+  { seats: ['E', 'W'], label: 'Two per table: East and West', spread: 'two_per_ew', fill: 'pairs_ew' },
+  { seats: ['N', 'E', 'S', 'W'], label: 'Four per table', spread: 'first_free', fill: 'fill_tables' },
+]
+
+/** The seating shape and fill order of a SEAT_POLICIES key. */
+export function seatShape(key) {
+  if (key === 'manual') return { shape: null, fill: false }
+  const s = SEAT_SHAPES.find((x) => x.spread === key || x.fill === key) || SEAT_SHAPES[6]
+  return { shape: s, fill: s.fill === key }
+}
+
+/** The Tables tab's seating choices: a row of small tables and Manual, then the fill order. */
+export function seatingGroups(policy) {
+  const { shape, fill } = seatShape(policy || 'first_free')
+  const pick = (s) => (fill && s.fill) || s.spread
+  const note = 'For students who arrive or are seated from the lobby. Reseat everyone to move those already seated.'
+  const groups = [{
+    head: 'Where students sit', act: 'seatpolicy', note: shape?.fill ? undefined : note,
+    options: [
+      ...SEAT_SHAPES.map((s) => ({ label: s.label, value: pick(s), seats: s.seats, on: shape === s })),
+      { label: 'Manual', value: 'manual', on: !shape },
+    ],
+  }]
+  if (shape?.fill) {
+    groups.push({
+      act: 'seatpolicy', note,
+      options: [
+        { label: 'One at every table first', value: shape.spread, on: !fill },
+        { label: 'Fill a table first', value: shape.fill, on: fill },
+      ],
+    })
+  }
+  return groups
+}
 
 /** The bar's N E S W switches while a table is featured: the hands the class sees. */
 function featureShowButtons(feature) {
