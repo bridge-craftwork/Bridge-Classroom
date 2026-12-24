@@ -403,6 +403,20 @@ function doClaimRuling(tableId, { seat, tricks, playsSeen }) {
   claimTableId.value = null
 }
 const { lobby, deck, settings, kibitzTableId } = console_
+// An auction/play choice shows as soon as it's clicked; the lobby confirms it.
+// (Rick waited 8 seconds for one to light up, 2026-12-23.) If the service never
+// confirms, the lobby's own value comes back after 10 seconds.
+const pendingScript = ref(null)
+let pendingTimer = null
+function markScriptPending(mode, lead) {
+  pendingScript.value = { mode, lead }
+  if (pendingTimer) clearTimeout(pendingTimer)
+  pendingTimer = setTimeout(() => { pendingScript.value = null }, 10000)
+}
+watch(() => [settings.value.boardMode, settings.value.fileLead], ([m, l]) => {
+  const p = pendingScript.value
+  if (p && p.mode === m && !!p.lead === !!l) pendingScript.value = null
+})
 // The display relay: settings for the students' screens (show cards, must match the file).
 const relay = useDisplay()
 const currentUser = userStore.currentUser
@@ -582,6 +596,8 @@ const scene = computed(() => consoleScene(lobby.value, {
   teacher: currentUser.value?.firstName || '',
   settings: {
     ...settings.value,
+    // the choice just clicked shows at once, before the service's answer
+    ...(pendingScript.value ? { boardMode: pendingScript.value.mode, fileLead: pendingScript.value.lead } : {}),
     waitToSeat: waitToSeat.value,
     must: relay.forAll('script.must') || null,
     showAll: relay.forAll('cards.show') === 'all',
@@ -642,7 +658,8 @@ function onDeskEvent(ev) {
     // lead; "must" goes to the students through the display relay.
     case 'script-auction':
     case 'script-play': {
-      const ch = scriptChange({ ...settings.value, must: relay.forAll('script.must') }, ev.type, ev.value)
+      const ch = scriptChange({ ...settings.value, ...(pendingScript.value ? { boardMode: pendingScript.value.mode, fileLead: pendingScript.value.lead } : {}), must: relay.forAll('script.must') }, ev.type, ev.value)
+      markScriptPending(ch.mode, ch.lead)
       console_.setBoardMode(ch.mode, ch.lead)
       relay.set('all', 'script.must', ch.must)
       return

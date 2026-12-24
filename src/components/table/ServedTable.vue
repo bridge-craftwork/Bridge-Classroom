@@ -145,6 +145,7 @@ const table = computed(() => ({
   clickableSeat: srv.clickableSeat,
   dummySeat: srv.dummySeat,
   botThinking: srv.botThinking,
+  botsPaused: srv.botsPaused,
   meanings: srv.meanings,
   divergedBids: srv.divergedBids,
   boardComplete: srv.boardComplete,

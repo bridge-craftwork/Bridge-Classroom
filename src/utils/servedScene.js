@@ -119,8 +119,12 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
 
   let narrative = ''
   const next = t.nextToAct
+  // a bot's turn while the teacher has the bots stopped: say it's paused, not thinking
+  // (the file's auction still goes in by itself)
+  const botPaused = !!(t.botsPaused && t.botThinking && !(stage === 'bidding' && t.boardMode === 'play-only'))
   if (!t.dealLoaded) narrative = 'Waiting for the first deal…'
   else if (stage === 'bidding' && t.boardMode === 'play-only') narrative = 'This board is already bid: the play starts in a moment.'
+  else if (botPaused) narrative = `The bots are paused. ${who(next, t)} will ${stage === 'bidding' ? 'call' : 'play'} when your teacher starts them.`
   else if (stage === 'bidding' && next) narrative = yourSeats.includes(next) ? 'Your call.' : `Waiting for ${who(next, t)} to call…`
   else if (stage === 'play' && next) {
     if (t.clickableSeat) narrative = t.clickableSeat === next && yourSeats.includes(next) ? 'Your turn to play.' : `Your turn to play from ${SEAT_NAME[t.clickableSeat]}${t.clickableSeat === t.dummySeat ? ' (dummy)' : ''}.`
@@ -163,7 +167,8 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     names,
     notes,
     diverged,
-    thinking: t.botThinking ? next : null,
+    thinking: t.botThinking && !botPaused ? next : null,
+    paused: botPaused ? next : null,
     // the viewer's turn to play, said on the table where the card goes
     turn: phase === 'play' && t.clickableSeat
       ? { seat: t.clickableSeat, text: !plays.length ? 'Your turn: make the opening lead' : t.clickableSeat === t.dummySeat && !yourSeats.includes(t.clickableSeat) ? 'Play from dummy' : 'Your turn' }
