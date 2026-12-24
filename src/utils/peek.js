@@ -13,8 +13,10 @@ export const MAX_SHOT_CHARS = 3_000_000
 /** Widest picture sent, in pixels. */
 export const MAX_SHOT_W = 1600
 
-/** How long the console waits for a picture. */
-export const PEEK_TIMEOUT_MS = 10_000
+/** How long the console waits for a picture (a slow Chromebook can take a while). */
+export const PEEK_TIMEOUT_MS = 30_000
+/** How long the student's page tries before it says it couldn't. */
+export const CAPTURE_DEADLINE_MS = 20_000
 
 /** The scale to draw a window `w` CSS pixels wide at: sharp on a retina screen, at most MAX_SHOT_W wide. */
 export function shotScale(w, dpr = 1) {
