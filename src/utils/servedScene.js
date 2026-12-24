@@ -164,6 +164,10 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     notes,
     diverged,
     thinking: t.botThinking ? next : null,
+    // the viewer's turn to play, said on the table where the card goes
+    turn: phase === 'play' && t.clickableSeat
+      ? { seat: t.clickableSeat, text: !plays.length ? 'Your turn: make the opening lead' : t.clickableSeat === t.dummySeat && !yourSeats.includes(t.clickableSeat) ? 'Play from dummy' : 'Your turn' }
+      : null,
     // the teacher's display settings (the relay): the auction hidden during the
     // play, a finished trick taken off the table at once
     hideAuction: !!t.hideAuction,
