@@ -712,8 +712,18 @@ function sendDeal(payload) {
 }
 
 // Unlimited any-actor undo (Shark-style): rewind the last action.
+// One undo at a time: further clicks before the first lands (a slow or
+// background window) would each rewind another human action, and a few quick
+// clicks undid a whole hand (Rick, 2026-12-23). Cleared when the table moves on,
+// or after a few seconds if the service turned it down.
+let undoAt = null
+let undoGuard = null
 function sendUndo() {
   if (seq.value === 0) return { ok: false, reason: 'nothing to undo' }
+  if (undoAt === seq.value) return { ok: false, reason: 'undoing…' }
+  undoAt = seq.value
+  if (undoGuard) clearTimeout(undoGuard)
+  undoGuard = setTimeout(() => { undoAt = null }, 3000)
   // No to_seq → the server rewinds to just before the LAST HUMAN action, so the
   // table lands on a human's turn instead of a bot's (a single-ply undo is
   // useless at a bot table — the bot instantly replays it).

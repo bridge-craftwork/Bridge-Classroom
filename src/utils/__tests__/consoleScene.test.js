@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildPlan } from '@bridge-craftwork/bridge-components/core'
-import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES } from '../consoleScene.js'
+import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES, seatingGroups, seatShape } from '../consoleScene.js'
 
 const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
 const human = (name) => ({ kind: 'human', name, connected: true })
@@ -172,7 +172,10 @@ describe('the relay switches, Help! and chat', () => {
     const seating = tab.groups.find((g) => g.act === 'seatpolicy')
     expect(seating.head).toBe('Where students sit')
     expect(seating.options.filter((o) => o.on).map((o) => o.value)).toEqual(['one_per_north'])
-    expect(seating.options.map((o) => o.value)).toEqual(expect.arrayContaining(['one_per_east', 'two_per_ew', 'pairs_ew', 'fill_tables', 'manual']))
+    expect(seating.options.map((o) => o.value)).toEqual(['one_per_north', 'one_per_east', 'one_per_south', 'one_per_west', 'two_per_ns', 'two_per_ew', 'first_free', 'manual'])
+    expect(seating.options[4].seats).toEqual(['N', 'S'])
+    // one per table: no fill order to choose
+    expect(tab.groups.filter((g) => g.act === 'seatpolicy')).toHaveLength(1)
     const ids = tab.buttons.map((b) => b.id)
     expect(ids).toContain('reseat-all')
     expect(ids).toContain('remove-table:sess-t3')
@@ -190,5 +193,47 @@ describe('the relay switches, Help! and chat', () => {
     expect(seatPolicyJson('one_per_east')).toEqual({ mode: 'auto', pattern: 'one_per_seat', seats: ['E'] })
     expect(seatPolicyJson('pairs_ew')).toEqual({ mode: 'auto', pattern: 'pairs', sides: ['EW'] })
     expect(seatPolicyJson('nonsense')).toEqual({ mode: 'auto', pattern: 'first_free' })
+  })
+})
+
+describe('seating as small tables', () => {
+  const groups = (p) => seatingGroups(p)
+  const lit = (g) => g.options.filter((o) => o.on).map((o) => o.value)
+  it('partners together lights the N–S table and Fill a table first; the row keeps that order', () => {
+    const [row, order] = groups('pairs_ns')
+    expect(lit(row)).toEqual(['pairs_ns'])
+    expect(row.options.find((o) => o.seats?.length === 4).value).toBe('fill_tables')
+    expect(order.options.map((o) => [o.label, o.value, o.on])).toEqual([['One at every table first', 'two_per_ns', false], ['Fill a table first', 'pairs_ns', true]])
+  })
+  it('spread out is four seats, one at every table first; manual lights Manual alone', () => {
+    const [row, order] = groups('first_free')
+    expect(lit(row)).toEqual(['first_free'])
+    expect(lit(order)).toEqual(['first_free'])
+    expect(groups('manual')).toHaveLength(1)
+    expect(lit(groups('manual')[0])).toEqual(['manual'])
+    expect(seatShape('two_per_ew')).toMatchObject({ fill: false, shape: { seats: ['E', 'W'] } })
+  })
+  it('the console is compact, with a one-line bar', () => {
+    const sc = consoleScene({ tables: [] }, {})
+    expect(sc.compact).toBe(true)
+    expect(sc.chrome.lines.wide).toBe(1)
+  })
+})
+
+
+describe('bots: a master switch and one per table', () => {
+  const lob = (tables) => ({ tables: tables.map((x, i) => ({ table_id: `s-t${i + 1}`, deal: 'N:AKQJ.T98.765.432 T98.765.432.AKQJ 765.432.AKQJ.T98 432.AKQJ.T98.765', seats: {}, ...x })) })
+  it('each table shows its bots and its own setting; the bar has the master', () => {
+    const sc = consoleScene(lob([{ bots_stopped: true }, { bots_stopped: false, bots_local: true }]), { settings: { botsPaused: true } })
+    expect(sc.tables.map((t) => [t.bots, t.botsLocal])).toEqual([['stop', false], ['run', true]])
+    const master = sc.chrome.right.find((p) => p.id === 'pause-bots')
+    expect(master.text).toBe('▶ Start bots')
+    expect(consoleScene(lob([{}]), { settings: { botsPaused: false } }).chrome.right.find((p) => p.id === 'pause-bots').text).toBe('⏸ Stop bots')
+  })
+  it('the ⋯ menu features a table, and removes one while another is left', () => {
+    const two = consoleScene(lob([{}, {}]), { mode: 'feature', feature: { table: 's-t2', show: ['N', 'S'] } })
+    expect(two.tables[0].menu.map((m) => m.id)).toEqual(['feature-table:s-t1', 'remove-table:s-t1'])
+    expect(two.tables[1].menu[0]).toEqual({ id: 'unfeature', label: 'Stop featuring this table' })
+    expect(consoleScene(lob([{}]), {}).tables[0].menu.map((m) => m.id)).toEqual(['feature-table:s-t1'])
   })
 })

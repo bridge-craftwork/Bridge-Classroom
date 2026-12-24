@@ -184,7 +184,7 @@ describe('teacher console desk', () => {
     const w = await mountConsole()
     expect(w.find('.tc-stage-mirror').exists()).toBe(true)
     expect(w.findComponent({ name: 'StagePresenter' }).exists()).toBe(false)
-    expect(w.find('.bg-chrome').text()).toContain('iPad connected')
+    expect(w.find('.bg-chrome').text()).toContain('📱 iPad ✓')
     w.unmount()
   }, 20_000)
 })

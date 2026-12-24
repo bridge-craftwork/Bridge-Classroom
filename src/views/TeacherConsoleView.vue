@@ -631,8 +631,11 @@ function onDeskEvent(ev) {
     case 'desklayout':
       density.value = ev.value
       return
+    // choosing where students sit seats everyone waiting in the lobby now
     case 'seatpolicy':
-      return console_.setSeatPolicy(ev.value)
+      console_.setSeatPolicy(ev.value)
+      if (ev.value !== 'manual' && (lobby.value?.kibitzers || []).some((k) => !k.parked)) console_.seatStudents()
+      return
     case 'botmode':
       return console_.setBotMode(ev.value)
     // The board script (Source tab): the service runs the file's auction and
@@ -662,6 +665,10 @@ function onDeskEvent(ev) {
     case 'seatmove':
       return moveStudent(ev)
     // the teacher plays for the seat on turn (the service checks it's legal)
+    // the bar's board picker: every table jumps to that board
+    case 'board':
+      if (deck.value.loaded && ev.n >= 1 && ev.n <= deck.value.total && ev.n !== deck.value.board) console_.gotoBoard(ev.n) // the service counts boards from 1
+      return
     case 'card':
       if (t && t.phase === 'play' && t.next_to_act && (!ev.seat || ev.seat === t.next_to_act)) console_.playFor(t.table_id, ev.card)
       return
@@ -682,6 +689,8 @@ function onAction(id, t) {
     if (!window.confirm(`Remove ${tableName(tableId)}? Anyone there goes back to the lobby.`)) return
     return console_.removeTable(tableId)
   }
+  if (String(id).startsWith('feature-table:')) return featureTable(String(id).slice('feature-table:'.length))
+  if (id === 'unfeature') return stage.value.feature?.table && featureTable(stage.value.feature.table)
   if (String(id).startsWith('help-done:')) {
     const [, tableId, seat] = id.split(':')
     return helpDone(tableId, seat)
@@ -706,6 +715,7 @@ function onAction(id, t) {
     case 'reseat-all': return console_.reseatAll()
     case 'spawn': return spawnStudents()
     case 'pause-bots': return console_.pauseBots(!settings.value.botsPaused)
+    case 'table-bots': return t && console_.tableBots(t.table_id, !!t.bots_stopped)
     case 'watch': return t && watchTable(t.table_id)
     case 'restart': return notYet('Restarting a table’s deal')
     case 'undo': return notYet('Undo for a table')

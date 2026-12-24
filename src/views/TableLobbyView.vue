@@ -213,6 +213,8 @@ import { useHeld } from '../composables/useHeld.js'
 import { useTableSocket } from '../composables/useTableSocket.js'
 import { answerPeeks } from '../composables/usePeek.js'
 import { earlyRoom } from '../utils/zoomTokens.js'
+import { useDisplay } from '../composables/useDisplay.js'
+import { tabTitle } from '../utils/tabTitle.js'
 
 const GUEST_NAME_KEY = 'bridgeTableGuestName'
 const WAIT_POLL_MS = 10_000
@@ -539,6 +541,22 @@ onMounted(() => {
   resolveAndRoute()
   startEarlyChecks()
 })
+
+// The browser tab's name: a test student (?student=) by table and seat, so a
+// teacher with several open can find each one ("1E Snow White"); otherwise the class.
+const relay = useDisplay()
+const savedTitle = document.title
+watch(
+  () => tabTitle({
+    student: typeof route.query.student === 'string' ? route.query.student.trim() : '',
+    tableId: table.tableId.value,
+    seats: table.yourSeats.value,
+    teacher: relay.value('class', { tableId: table.tableId.value, seats: table.yourSeats.value || [] })?.teacher,
+  }),
+  (t) => { document.title = t },
+  { immediate: true },
+)
+onBeforeUnmount(() => { document.title = savedTitle })
 
 onBeforeUnmount(() => {
   navEpoch++
