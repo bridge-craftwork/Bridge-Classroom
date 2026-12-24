@@ -264,14 +264,19 @@ function measure() {
   if (!el) return
   const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY)
   const h = Math.max(360, window.innerHeight - top)
+  const w = Math.floor(el.clientWidth)
+  if (boxH.value === `${h}px` && size.value.w === w) return
   boxH.value = `${h}px`
-  size.value = { w: Math.floor(el.clientWidth), h }
+  size.value = { w, h }
 }
 let ro = null
 onMounted(() => {
   measure()
   ro = new ResizeObserver(measure)
   ro.observe(box.value)
+  // something appearing above the table (the class page's bar, "your table is
+  // featured") moves it down without resizing it: the page grows, so watch that too
+  ro.observe(document.body)
   window.addEventListener('resize', measure)
 })
 onBeforeUnmount(() => {

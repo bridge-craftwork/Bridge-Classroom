@@ -31,14 +31,17 @@ function measure() {
   if (!el || !el.clientWidth) return
   const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY)
   const h = Math.max(360, window.innerHeight - top)
+  const w = Math.floor(el.clientWidth)
+  if (boxH.value === `${h}px` && size.value.w === w) return
   boxH.value = `${h}px`
-  size.value = { w: Math.floor(el.clientWidth), h }
+  size.value = { w, h }
 }
 let ro = null
 onMounted(() => {
   measure()
   ro = new ResizeObserver(measure)
   ro.observe(box.value)
+  ro.observe(document.body) // moved down by something above it, not resized
   window.addEventListener('resize', measure)
 })
 onBeforeUnmount(() => {
