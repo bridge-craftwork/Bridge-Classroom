@@ -160,7 +160,7 @@ export function consoleScene(lobby, opts = {}) {
     left: [
       { t: 'brand', text: opts.teacher ? `♠ ${opts.teacher}’s class` : '♠ Class' },
       deck.loaded
-        ? { t: 'source', text: deck.label || 'Deal set', sub: `Board ${deck.board} of ${deck.total}` }
+        ? { t: 'source', text: deck.label || 'Deal set', sub: `Board ${deck.board} of ${deck.total}`, pick: deck.total > 1 }
         : { t: 'source', text: 'No deal loaded', sub: 'Pick a deal source' },
       { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
       { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
@@ -292,6 +292,8 @@ export function consoleScene(lobby, opts = {}) {
     seating: true, // people can be dragged between seats and the lobby
     density: density === 'Summary' ? 'summary' : '4up',
     compact: true, // smaller controls, one-line bar, choices as chips (Rick, 2026-12-23)
+    // the board line on the bar opens a grid to jump to any board
+    boardPick: deck.loaded && deck.total > 1 ? { current: deck.board, total: deck.total } : null,
     chrome,
     tables,
     panel: { tabs },

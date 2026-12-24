@@ -665,6 +665,10 @@ function onDeskEvent(ev) {
     case 'seatmove':
       return moveStudent(ev)
     // the teacher plays for the seat on turn (the service checks it's legal)
+    // the bar's board picker: every table jumps to that board
+    case 'board':
+      if (deck.value.loaded && ev.n >= 1 && ev.n <= deck.value.total && ev.n !== deck.value.board) console_.gotoBoard(ev.n) // the service counts boards from 1
+      return
     case 'card':
       if (t && t.phase === 'play' && t.next_to_act && (!ev.seat || ev.seat === t.next_to_act)) console_.playFor(t.table_id, ev.card)
       return
