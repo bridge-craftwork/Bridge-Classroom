@@ -259,7 +259,7 @@ import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } 
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
-import { consoleScene, notesSeating, scriptChange, seatPolicyJson, tableName } from '../utils/consoleScene.js'
+import { consoleScene, notesSeating, scriptChange, seatPolicyJson, tableName, toggleFeatureShow } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
 import PeekViewer from '../components/console/PeekViewer.vue'
@@ -281,17 +281,17 @@ import { buildInviteUrl } from '../utils/inviteUrl.js'
 const API_KEY = import.meta.env.VITE_API_KEY || ''
 
 // ── The stage (Present) ──
-const { stage, pair, endStage, setFocus } = useStage()
+const { stage, pair, endStage, setFocus, setFeatureShow } = useStage()
 // The bar's Present | Screen | Tables switch: where the whole class looks
 // (students can still peek at the others). Screen is the teacher's shared
 // window, through the class video.
-const mode = computed(() => (['present', 'screen'].includes(stage.value.focus) ? stage.value.focus : 'tables'))
+const mode = computed(() => (['present', 'screen'].includes(stage.value.focus) ? stage.value.focus : stage.value.focus === 'feature' && stage.value.feature ? 'feature' : 'tables'))
 // The teacher's own peek (the class stays put): at the tables from the stage
 // or screen, or at the stage from the tables. A new switch position ends it.
 const peek = ref(false)
 watch(mode, () => { peek.value = false })
 watch(() => !!stage.value.doc, (up) => { if (!up && mode.value === 'tables') peek.value = false })
-const shows = computed(() => (!peek.value ? mode.value : mode.value !== 'tables' ? 'tables' : 'present'))
+const shows = computed(() => (!peek.value ? (mode.value === 'feature' ? 'tables' : mode.value) : ['present', 'screen'].includes(mode.value) ? 'tables' : 'present'))
 const showStage = computed(() => shows.value === 'present')
 const showScreen = computed(() => shows.value === 'screen')
 // The console's own presenter: connected once Present is first chosen, then
@@ -301,10 +301,20 @@ const selfStatus = ref('idle')
 // Another presenter (lesson-stage on the iPad) is driving the stage.
 const ipad = computed(() => stage.value.presenter && selfStatus.value !== 'live')
 function setMode(m) {
+  if (m === 'feature') return featureTable(kibitzTableId.value || lobby.value?.tables?.[0]?.table_id)
   setFocus(m)
   // Screen with nothing shared yet: pick the window now (this click lets the
   // browser ask).
   if (m === 'screen' && video.phase === 'on' && !video.share.sending) toggleVideo('share')
+}
+
+// Featured: one table in front of the class (the others watch it; its players
+// play on). The console stays on the tables, so the bar's N E S W switches stay in reach.
+function featureTable(tableId) {
+  if (!tableId) return say('No table to feature yet.')
+  if (mode.value === 'feature' && stage.value.feature?.table === tableId) return setFocus('tables')
+  const show = mode.value === 'feature' ? stage.value.feature.show : undefined
+  setFocus('feature', { table: tableId, ...(show ? { show } : {}) })
 }
 
 // ── The class video (Zoom) ──
@@ -563,6 +573,7 @@ const scene = computed(() => consoleScene(lobby.value, {
   watchedId: kibitzTableId.value,
   waiting: waitingSecs.value,
   mode: mode.value,
+  feature: stage.value.feature,
   video: video.phase,
   peek: peek.value,
   hasStage: !!stage.value.doc,
@@ -612,7 +623,11 @@ function onDeskEvent(ev) {
       if (String(ev.id).startsWith('poll-')) return startPoll(ev.id.slice(5), ev.text)
       return
     case 'deskmode':
-      return setMode(['present', 'screen'].includes(ev.value) ? ev.value : 'tables')
+      return setMode({ Present: 'present', Screen: 'screen', Featured: 'feature', present: 'present', screen: 'screen', featured: 'feature', feature: 'feature' }[ev.value] || 'tables')
+    case 'feature':
+      return featureTable(ev.value)
+    case 'feature-show':
+      return setFeatureShow(toggleFeatureShow(stage.value.feature?.show, ev.value))
     case 'desklayout':
       density.value = ev.value
       return
@@ -672,6 +687,7 @@ function onAction(id, t) {
     return helpDone(tableId, seat)
   }
   if (id === 'chat') { chatOpen.value = !chatOpen.value; return }
+  if (String(id).startsWith('feature-show:')) return setFeatureShow(toggleFeatureShow(stage.value.feature?.show, String(id).slice(-1)))
   if (id === 'poll-show') return togglePollResults()
   if (id === 'poll-close') return closePoll()
   if (!connected.value && !['present', 'peek', 'copy-link', 'end'].includes(id)) return notYet('Not connected')
@@ -797,6 +813,11 @@ const watchedPeople = computed(() => ['N', 'E', 'S', 'W']
 function watchTable(tableId) {
   console_.kibitz(tableId)
 }
+
+// the featured table went away (removed): back to the tables
+watch(() => (lobby.value?.tables || []).map((t) => t.table_id).join(), (ids) => {
+  if (mode.value === 'feature' && ids && !ids.split(',').includes(stage.value.feature?.table)) setFocus('tables')
+})
 
 function stopWatching() {
   console_.stopKibitz()

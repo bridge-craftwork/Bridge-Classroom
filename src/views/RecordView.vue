@@ -115,8 +115,9 @@ function alias(name) {
   }
   return out
 }
-const table1 = computed(() => recordedTable(lobby.value))
-const tableScene = computed(() => recordTableScene(table1.value, { alias }))
+const feature = computed(() => (stage.value.focus === 'feature' ? stage.value.feature : null))
+const table1 = computed(() => recordedTable(lobby.value, feature.value?.table))
+const tableScene = computed(() => recordTableScene(table1.value, { alias, shown: feature.value && feature.value.table === table1.value?.table_id ? feature.value.show : null }))
 const tableKey = computed(() => `${table1.value?.table_id}-${table1.value?.board_no}`)
 
 // ── sizes ───────────────────────────────────────────────────────────────

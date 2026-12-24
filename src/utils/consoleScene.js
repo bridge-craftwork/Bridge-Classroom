@@ -105,7 +105,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.density    '4-up' | 'Summary' (the bar's switch)
  * @param opts.watchedId  the table being watched full size
  * @param opts.waiting    tableId → seconds the seat to act has been thinking
- * @param opts.mode       'present' | 'screen' | 'tables' — the class's focus (the bar's switch)
+ * @param opts.mode       'present' | 'screen' | 'tables' | 'feature' — the class's focus (the bar's switch)
+ * @param opts.feature    { table, show } — the featured table and the hands the class sees, while mode is 'feature'
  * @param opts.peek       true while the teacher looks somewhere other than the class
  * @param opts.hasStage   true while a page is up (so Tables can peek at it)
  * @param opts.ipad       true while a presenter other than this console is connected
@@ -123,14 +124,16 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 export function consoleScene(lobby, opts = {}) {
   const deck = opts.deck || { loaded: false }
   const density = String(opts.density || '').toLowerCase() === 'summary' ? 'Summary' : '4-up'
-  const mode = ['present', 'screen'].includes(opts.mode) ? opts.mode : 'tables'
-  const away = mode !== 'tables' // the class is off their tables
+  const feature = opts.mode === 'feature' && opts.feature?.table ? opts.feature : null
+  const mode = ['present', 'screen'].includes(opts.mode) ? opts.mode : feature ? 'feature' : 'tables'
+  // the class is off their tables (featuring, the teacher still sees the tables)
+  const away = mode === 'present' || mode === 'screen'
   // What the teacher sees: the class's side, or (peeking) the tables from the
   // stage or screen, or the stage from the tables.
-  const shows = !opts.peek ? mode : away ? 'tables' : 'present'
+  const shows = !opts.peek ? (mode === 'feature' ? 'tables' : mode) : away ? 'tables' : 'present'
   const videoOn = opts.video === 'on'
-  const label = { present: 'Present', screen: 'Screen', tables: 'Tables' }
-  const where = { present: 'the stage', screen: 'the screen', tables: 'the tables' }
+  const label = { present: 'Present', screen: 'Screen', tables: 'Tables', feature: 'Featured' }
+  const where = { present: 'the stage', screen: 'the screen', tables: 'the tables', feature: 'the tables' }
   const helps = opts.help || []
   const tables = (lobby?.tables || [])
     .map((t) => consoleTable(t, { watchedId: opts.watchedId, waitingSec: opts.waiting?.[t.table_id] || 0, alias: opts.alias, help: helps.find((h) => h.tableId === t.table_id)?.seat }))
@@ -153,7 +156,9 @@ export function consoleScene(lobby, opts = {}) {
     ],
     right: [
       // where the whole class looks: the stage, the teacher's shared window, or their tables
-      { t: 'seg', act: 'deskmode', items: videoOn || mode === 'screen' ? ['Present', 'Screen', 'Tables'] : ['Present', 'Tables'], active: label[mode] },
+      { t: 'seg', act: 'deskmode', items: [...(videoOn || mode === 'screen' ? ['Present', 'Screen', 'Tables'] : ['Present', 'Tables']), 'Featured'], active: label[mode] },
+      // featuring: which hands the class sees, a click each to show or hide
+      ...(feature ? featureShowButtons(feature) : []),
       // the teacher's own peek at the other side, without moving the class
       ...(away || opts.hasStage
         ? [{ t: 'button', id: 'peek', style: opts.peek ? 'primary' : undefined,
@@ -219,6 +224,16 @@ export function consoleScene(lobby, opts = {}) {
           options: SEAT_POLICIES.map((p) => ({ label: p.label, value: p.key, on: settings.seatPolicy === p.key })),
         },
         {
+          head: 'Feature a table', act: 'feature',
+          note: 'The other tables watch it instead of their own; its players play on. Click it again to send the class back to their tables.',
+          options: (lobby?.tables || []).map((t) => ({ label: tableName(t.table_id), value: t.table_id, on: feature?.table === t.table_id })),
+        },
+        ...(feature ? [{
+          head: `At ${tableName(feature.table)}, the class sees`, act: 'feature-show',
+          note: 'Click a hand to show or hide it. Dummy shows once the opening lead is made, and every hand when the board is over.',
+          options: FEATURE_SEATS.map(([s, n]) => ({ label: n, value: s, on: feature.show.includes(s) })),
+        }] : []),
+        {
           head: 'Students see', act: 'cards-show',
           options: [
             { label: 'Their own hand (and dummy)', value: 'own', on: !settings.showAll },
@@ -268,6 +283,25 @@ export function consoleScene(lobby, opts = {}) {
     tables,
     panel: { tabs },
   }
+}
+
+const FEATURE_SEATS = [['N', 'North'], ['E', 'East'], ['S', 'South'], ['W', 'West']]
+
+/** The bar's N E S W switches while a table is featured: the hands the class sees. */
+function featureShowButtons(feature) {
+  return FEATURE_SEATS.map(([s, n]) => {
+    const on = feature.show.includes(s)
+    return { t: 'button', id: `feature-show:${s}`, text: on ? `👁 ${s}` : s, style: on ? 'primary' : undefined,
+      title: `${on ? 'Hide' : 'Show'} ${n}’s hand from the class (at ${tableName(feature.table)})` }
+  })
+}
+
+/** Turn one hand on or off in the featured table's shown set (NESW order). */
+export function toggleFeatureShow(show, seat) {
+  const set = new Set(show || [])
+  if (set.has(seat)) set.delete(seat)
+  else set.add(seat)
+  return FEATURE_SEATS.map(([s]) => s).filter((s) => set.has(s))
 }
 
 /**
