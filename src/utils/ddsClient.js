@@ -27,8 +27,12 @@ export async function fetchDoubleDummy(deal) {
 export async function fetchDoubleDummyAndPar(deal) {
   // Standard PBN deal string; our service parses it with Hands::from_pbn.
   // (No spaces->x hack — that was a bridgewebs URL-encoding quirk.)
-  const dealstr = 'N:' + handsToPbnString(deal.hands)
-  const vul = typeof deal.vulnerable === 'string' && deal.vulnerable.trim() ? deal.vulnerable.trim() : null
+  return fetchDdForDealString('N:' + handsToPbnString(deal.hands), deal.vulnerable)
+}
+
+/** The same for a PBN deal string ("N:AKQ.…"), as the table service sends it. */
+export async function fetchDdForDealString(dealstr, vulnerable = null) {
+  const vul = typeof vulnerable === 'string' && vulnerable.trim() ? vulnerable.trim() : null
   const resp = await fetch(`${SOLVER_URL}/dd`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
