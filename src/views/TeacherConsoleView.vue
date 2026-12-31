@@ -627,6 +627,7 @@ const scene = computed(() => consoleScene(lobby.value, {
     waitToSeat: waitToSeat.value,
     must: relay.forAll('script.must') || null,
     showAll: relay.forAll('cards.show') === 'all',
+    showSource: !!relay.forAll('source.show'),
     hideAuction: !!relay.forAll('auction.hide'),
     hideLastTrick: !!relay.forAll('trick.hideLast'),
     claimOff: !!relay.forAll('claim.off'),
@@ -696,6 +697,8 @@ function onDeskEvent(ev) {
       return console_.setSeatHot(ev.value)
     case 'cards-show':
       return relay.set('all', 'cards.show', ev.value === 'all' ? 'all' : null)
+    case 'source-show':
+      return toggleForAll('source.show')
     case 'play-see':
       return toggleForAll(ev.value === 'auction' ? 'auction.hide' : 'trick.hideLast')
     case 'students-may':

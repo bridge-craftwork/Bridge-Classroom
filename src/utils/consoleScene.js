@@ -264,7 +264,11 @@ export function consoleScene(lobby, opts = {}) {
         : ['Load a deal source to deal onto every table.'],
       buttons: [{ id: 'change-source', label: deck.loaded ? 'Change…' : 'Load…', style: deck.loaded ? undefined : 'primary' }],
       // The board script: how each board's auction and play run, from the file.
-      groups: [...scriptGroups(settings), ...hotSeatGroup(settings)],
+      groups: [
+        ...scriptGroups(settings), ...hotSeatGroup(settings),
+        // the source's name can give away what kind of hands are coming
+        { head: 'Students see', act: 'source-show', options: [{ label: 'The deal source’s name', value: 'name', on: !!settings.showSource }] },
+      ],
     },
     // The file's narrative for the board on the tables (the teacher's notes; students don't see it)
     ...(opts.notes?.length ? [{ id: 'notes', label: 'Notes', title: `Board ${deck.board}: the lesson`,

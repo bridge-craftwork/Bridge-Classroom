@@ -81,7 +81,7 @@ describe('consoleScene', () => {
 
   it('the hot seat’s choices, once the service can turn boards', () => {
     const heads = (settings) => consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 }, settings }).panel.tabs.find((t) => t.id === 'source').groups
-    expect(heads({}).map((g) => g.act)).toEqual(['script-auction', 'script-play'])
+    expect(heads({}).map((g) => g.act)).toEqual(['script-auction', 'script-play', 'source-show'])
     const hot = heads({ seatHot: 'EW' })[2]
     expect(hot.act).toBe('seat-hot')
     expect(hot.options.filter((o) => o.on).map((o) => o.value)).toEqual(['EW'])
@@ -280,5 +280,14 @@ describe('the Double dummy tab', () => {
     expect(s.panel.tabs.map((t) => t.id)).toContain('dd')
     const plan = buildPlan(s, { layout: 'wide', ui: { panelTab: 'dd' } })
     expect(plan.panel.blocks.some((b) => b.type === 'dd')).toBe(true)
+  })
+})
+
+describe('the deal source’s name', () => {
+  const group = (settings) => consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 }, settings })
+    .panel.tabs.find((t) => t.id === 'source').groups.find((g) => g.act === 'source-show')
+  it('is hidden from students unless the teacher shows it', () => {
+    expect(group({}).options[0]).toMatchObject({ value: 'name', on: false })
+    expect(group({ showSource: true }).options[0].on).toBe(true)
   })
 })

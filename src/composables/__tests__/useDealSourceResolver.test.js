@@ -17,7 +17,7 @@ vi.mock('@/composables/useDealLibrary.js', () => ({ useDealLibrary: () => ({ fet
 vi.mock('@/composables/useClubGames.js', () => ({ useClubGames: () => ({ fetchGame: fetchGameMock }) }))
 
 import {
-  refBoards, nextBoard, materialize, isGenerator, describeSelection,
+  refBoards, nextBoard, materialize, shares, isGenerator, describeSelection,
   makeRandomDealPbn, clearResolverCache, usePbnBoardNumbers,
 } from '../useDealSourceResolver.js'
 import { fetchLessonBoards, fetchScenarioScript, dealToMinimalPbn } from '@/utils/pbsScenarios.js'
@@ -176,6 +176,38 @@ describe('materialize', () => {
     const mat = await materialize({ items: [one], options: {} })
     expect(mat.count).toBe(3)
     expect(mat.boardsPbn).toMatch(/\[Board "5"\][\s\S]*\[Board "6"\][\s\S]*\[Board "7"\]/)
+  })
+})
+
+describe('materialize: at most 64 boards, a mix sampled', () => {
+  const big = (from, n, label) => ({ kind: 'pbn', label, text: Array.from({ length: n }, (_, i) => `[Event "${label}"]\n` + board(from + i)).join('\n') })
+  const numbers = (pbn) => [...pbn.matchAll(/\[Board "(\d+)"\]/g)].map((m) => +m[1])
+  const events = (pbn) => [...pbn.matchAll(/\[Event "([^"]+)"\]/g)].map((m) => m[1])
+
+  it('shares the limit evenly, passing on what a small source cannot use', () => {
+    expect(shares([500, 500, 500], 64)).toEqual([22, 21, 21])
+    expect(shares([5, 500], 64)).toEqual([5, 59])
+    expect(shares([3, 4], 64)).toEqual([3, 4])
+    expect(shares([0, 10], 64)).toEqual([0, 10])
+  })
+  it('a big single source: 64 of its boards, in order, with their own numbers', async () => {
+    const mat = await materialize({ items: [big(1, 200, 'A')], options: {} })
+    expect(mat.count).toBe(64)
+    const n = numbers(mat.boardsPbn)
+    expect(n).toEqual([...n].sort((a, b) => a - b))
+    expect(n.some((x) => x > 64)).toBe(true) // sampled across the file, not its first 64
+  })
+  it('several sources: an even share of each, shuffled together, numbered 1..N', async () => {
+    const mat = await materialize({ items: [big(1, 100, 'A'), big(1001, 100, 'B'), big(2001, 100, 'C')], options: {} })
+    expect(mat.count).toBe(64)
+    expect(numbers(mat.boardsPbn)).toEqual(Array.from({ length: 64 }, (_, i) => i + 1))
+    const ev = events(mat.boardsPbn)
+    expect(['A', 'B', 'C'].map((x) => ev.filter((e) => e === x).length)).toEqual([22, 21, 21])
+    expect(new Set(ev.slice(0, 21)).size).toBeGreaterThan(1) // not all of the first source first
+  })
+  it('a small set is untouched', async () => {
+    const mat = await materialize({ items: [big(1, 12, 'A')], options: {} })
+    expect(numbers(mat.boardsPbn)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1))
   })
 })
 
