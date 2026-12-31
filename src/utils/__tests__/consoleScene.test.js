@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildPlan } from '@bridge-craftwork/bridge-components/core'
-import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES, seatingGroups, seatShape, fillFirst } from '../consoleScene.js'
+import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES, seatingGroups, seatShape, fillFirst, ddSubject, ddTab } from '../consoleScene.js'
 
 const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
 const human = (name) => ({ kind: 'human', name, connected: true })
@@ -81,7 +81,7 @@ describe('consoleScene', () => {
 
   it('the hot seat’s choices, once the service can turn boards', () => {
     const heads = (settings) => consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 }, settings }).panel.tabs.find((t) => t.id === 'source').groups
-    expect(heads({}).map((g) => g.act)).toEqual(['script-auction', 'script-play'])
+    expect(heads({}).map((g) => g.act)).toEqual(['script-auction', 'script-play', 'source-show'])
     const hot = heads({ seatHot: 'EW' })[2]
     expect(hot.act).toBe('seat-hot')
     expect(hot.options.filter((o) => o.on).map((o) => o.value)).toEqual(['EW'])
@@ -252,5 +252,42 @@ describe('bots: a master switch and one per table', () => {
     expect(two.tables[0].menu.map((m) => m.id)).toEqual(['feature-table:s-t1', 'remove-table:s-t1'])
     expect(two.tables[1].menu[0]).toEqual({ id: 'unfeature', label: 'Stop featuring this table' })
     expect(consoleScene(lob([{}]), {}).tables[0].menu.map((m) => m.id)).toEqual(['feature-table:s-t1'])
+  })
+})
+
+describe('the Double dummy tab', () => {
+  const DD = { ddtricks: '88aabb9aab2433224332', par: null }
+  it('shows the watched table’s board, with its contract once the auction is over', () => {
+    expect(ddSubject(lobby, 'sess-t3').table_id).toBe('sess-t3')
+    const tab = ddTab(lobby, { tableId: 'sess-t3', ...DD }, 'sess-t3')
+    expect(tab).toMatchObject({ id: 'dd', label: 'Double dummy', title: 'Board 1', dd: DD.ddtricks, ddContract: { dealer: 'S' } })
+    expect(tab.lines).toBeUndefined()
+  })
+  it('uses the first dealt table when none is watched; no contract while bidding', () => {
+    expect(ddSubject(lobby).table_id).toBe('sess-t1')
+    expect(ddTab(lobby, { tableId: 'sess-t1', ...DD }).ddContract).toBeUndefined()
+  })
+  it('waits for the solver, and for the right table', () => {
+    expect(ddTab(lobby, null)).toBeNull()
+    expect(ddTab(lobby, { tableId: 'sess-t2', ...DD })).toBeNull()
+  })
+  it('names the table when the board is turned at others', () => {
+    const turned = { tables: [lobbyTable(1), lobbyTable(2, { deal: 'E:' + DEAL.slice(2) })] }
+    expect(ddTab(turned, { tableId: 'sess-t1', ...DD }).title).toBe('Board 1 at Table 1')
+  })
+  it('is one of the console’s tabs', () => {
+    const s = consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 }, dd: { tableId: 'sess-t1', ...DD } })
+    expect(s.panel.tabs.map((t) => t.id)).toContain('dd')
+    const plan = buildPlan(s, { layout: 'wide', ui: { panelTab: 'dd' } })
+    expect(plan.panel.blocks.some((b) => b.type === 'dd')).toBe(true)
+  })
+})
+
+describe('the deal source’s name', () => {
+  const group = (settings) => consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 }, settings })
+    .panel.tabs.find((t) => t.id === 'source').groups.find((g) => g.act === 'source-show')
+  it('is hidden from students unless the teacher shows it', () => {
+    expect(group({}).options[0]).toMatchObject({ value: 'name', on: false })
+    expect(group({ showSource: true }).options[0].on).toBe(true)
   })
 })

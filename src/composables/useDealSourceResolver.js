@@ -5,7 +5,7 @@
 // A `selection` (deal-source-spec §2.2) is { items: SourceRef[], options }.
 // Two resolvers bridge to every consumer:
 //   nextBoard(selection)   -> { pbn, label }        STREAM: draw ONE board
-//   materialize(selection) -> { boardsPbn, count }  STATIC: resolve the whole pool
+//   materialize(selection) -> { boardsPbn, count }  STATIC: resolve the pool (at most 64 boards, a mix sampled and shuffled)
 //
 // Set-refs (scenario/library/clubboard/pbn) contribute a fixed ordered board
 // list; generators (random/script) yield a fresh board each draw. The pool is
@@ -357,24 +357,76 @@ export function usePbnBoardNumbers(selection) {
   return items.length === 1 && !isGenerator(items[0])
 }
 
-// STATIC: resolve the whole pool NOW into an ordered multi-board PBN.
-// Generators contribute `options.count` boards each (default 1).
-export async function materialize(selection) {
+// The most boards a loaded set holds: the tables play a class's worth, and
+// sending thousands to the table service buys nothing (Rick, 2026-12-30).
+export const MAX_LOADED_BOARDS = 64
+
+// How many boards each source gives when together they hold more than `limit`:
+// an even share, with what a small source can't use passed on to the others.
+export function shares(sizes, limit) {
+  const out = sizes.map(() => 0)
+  let left = limit
+  let open = sizes.map((_, i) => i).filter((i) => sizes[i] > 0)
+  while (left > 0 && open.length) {
+    const each = Math.max(1, Math.floor(left / open.length))
+    for (const i of open) {
+      if (left <= 0) break
+      const take = Math.min(each, sizes[i] - out[i], left)
+      out[i] += take
+      left -= take
+    }
+    open = open.filter((i) => out[i] < sizes[i])
+  }
+  return out
+}
+
+// `n` of `list` at random, kept in their order.
+function sampleInOrder(list, n, rand) {
+  if (n >= list.length) return list.slice()
+  const idx = list.map((_, i) => i)
+  for (let i = idx.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[idx[i], idx[j]] = [idx[j], idx[i]]
+  }
+  return idx.slice(0, n).sort((a, b) => a - b).map((i) => list[i])
+}
+
+function shuffled(list, rand) {
+  const a = list.slice()
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+// STATIC: resolve the pool NOW into one multi-board PBN of at most `limit`
+// boards. One source keeps its order (a sample of it, in order, when it's too
+// big). Several sources each give an even share, chosen at random, and the
+// boards are shuffled together, so a mix plays as a mix and not 500 of the
+// first, then 500 of the second. Generators contribute `options.count` boards
+// each (default 1), within their share.
+export async function materialize(selection, { limit = MAX_LOADED_BOARDS, rand = Math.random } = {}) {
   const items = selection?.items || []
   if (!items.length) throw new Error('No deal source selected.')
   const count = selection?.options?.count ?? 1
   const seed = selection?.options?.seed
 
-  const boards = []
-  for (const r of items) {
+  const sets = await Promise.all(items.map((r) => (isGenerator(r) ? null : refBoards(r))))
+  const sizes = items.map((r, i) => (sets[i] ? sets[i].length : count))
+  const take = shares(sizes, limit)
+  const perSource = []
+  for (let k = 0; k < items.length; k++) {
+    const r = items[k]
     if (isGenerator(r)) {
-      for (let i = 0; i < count; i++) {
-        boards.push(await generateOne(r, { seed: seed != null ? seed + i : undefined }))
-      }
+      const got = []
+      for (let i = 0; i < take[k]; i++) got.push(await generateOne(r, { seed: seed != null ? seed + i : undefined }))
+      perSource.push(got)
     } else {
-      for (const b of await refBoards(r)) boards.push(b)
+      perSource.push(sampleInOrder(sets[k], take[k], rand))
     }
   }
+  const boards = items.length > 1 ? shuffled(perSource.flat(), rand) : perSource.flat()
   if (!boards.length) throw new Error('The selected source produced no boards.')
 
   // Single fixed source → keep the boards' own PBN numbers (the served table's

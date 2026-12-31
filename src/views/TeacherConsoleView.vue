@@ -259,7 +259,7 @@ import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } 
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
-import { consoleScene, fillFirst, notesSeating, scriptChange, seatPolicyJson, tableName, toggleFeatureShow } from '../utils/consoleScene.js'
+import { consoleScene, ddSubject, fillFirst, notesSeating, scriptChange, seatPolicyJson, tableName, toggleFeatureShow } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
 import PeekViewer from '../components/console/PeekViewer.vue'
@@ -272,6 +272,7 @@ import { ANSWER_PREFIX, POLL_KEY, POLL_KINDS, RESULTS_KEY, classNames, makePoll,
 import DealSourcePicker from '../components/dealSource/DealSourcePicker.vue'
 import { useRemoteTable } from '../composables/useRemoteTable.js'
 import { SEAT_POLICY_KEY, useTeacherConsole } from '../composables/useTeacherConsole.js'
+import { fetchDdForDealString } from '../utils/ddsClient.js'
 import { useDealSourceResolver } from '../composables/useDealSourceResolver.js'
 import { useUserStore } from '../composables/useUserStore.js'
 import { API_URL } from '../utils/apiUrl.js'
@@ -581,10 +582,35 @@ const boardNotes = computed(() => {
 // The notes name seats, so they turn with the board (hot-seat seating).
 const notesAt = computed(() => notesSeating(lobby.value))
 
+// The Double dummy tab: the solver's table and par for the watched table's
+// board (else the first table's), fetched once per deal.
+const ddCache = new Map() // deal|vul → { ddtricks, par } | null (failed) | 'pending'
+const ddTick = ref(0)
+const ddForTab = computed(() => {
+  ddTick.value // re-read once a fetch lands
+  const t = ddSubject(lobby.value, kibitzTableId.value)
+  if (!t) return null
+  const got = ddCache.get(`${t.deal.trim()}|${t.vulnerable || ''}`)
+  return got && got !== 'pending' ? { tableId: t.table_id, ...got } : null
+})
+watch(() => {
+  const t = ddSubject(lobby.value, kibitzTableId.value)
+  return t ? `${t.deal.trim()}|${t.vulnerable || ''}` : null
+}, async (key) => {
+  if (!key || ddCache.has(key)) return
+  ddCache.set(key, 'pending')
+  const [deal, vul] = key.split('|')
+  let got = null
+  try { got = await fetchDdForDealString(deal, vul || null) } catch { got = null }
+  ddCache.set(key, got)
+  ddTick.value++
+}, { immediate: true })
+
 const scene = computed(() => consoleScene(lobby.value, {
   deck: deck.value,
   density: density.value,
   watchedId: kibitzTableId.value,
+  dd: ddForTab.value,
   waiting: waitingSecs.value,
   mode: mode.value,
   feature: stage.value.feature,
@@ -601,6 +627,7 @@ const scene = computed(() => consoleScene(lobby.value, {
     waitToSeat: waitToSeat.value,
     must: relay.forAll('script.must') || null,
     showAll: relay.forAll('cards.show') === 'all',
+    showSource: !!relay.forAll('source.show'),
     hideAuction: !!relay.forAll('auction.hide'),
     hideLastTrick: !!relay.forAll('trick.hideLast'),
     claimOff: !!relay.forAll('claim.off'),
@@ -670,6 +697,8 @@ function onDeskEvent(ev) {
       return console_.setSeatHot(ev.value)
     case 'cards-show':
       return relay.set('all', 'cards.show', ev.value === 'all' ? 'all' : null)
+    case 'source-show':
+      return toggleForAll('source.show')
     case 'play-see':
       return toggleForAll(ev.value === 'auction' ? 'auction.hide' : 'trick.hideLast')
     case 'students-may':

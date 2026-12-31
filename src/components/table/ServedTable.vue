@@ -174,7 +174,8 @@ const table = computed(() => ({
   chatUnread: chatUnread.value,
   canDeal: srv.canDeal,
   tableTitle: srv.tableTitle,
-  setLabel: srv.setLabel,
+  // in a class the deal source's name stays hidden unless the teacher shows it (it can give the hands away)
+  setLabel: classInfo.value && !relay.value('source.show', here.value) ? null : srv.setLabel,
   initials: props.initials,
 }))
 const scene = computed(() => servedScene(table.value, ui))

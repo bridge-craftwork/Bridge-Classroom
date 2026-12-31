@@ -6,6 +6,7 @@
 //   script.must      { auction, play } students must bid / play the file's calls and cards
 //   auction.hide     true | null       the auction is hidden during the play
 //   trick.hideLast   true | null       a finished trick leaves the table at once
+//   source.show      true | null       in a class, students see the deal source's name (hidden by default)
 //   claim.off        true | null       students can't claim
 //   undo.off         true | null       students can't undo
 //   class            { teacher }       set by the console: this is a class (Help! goes somewhere)

@@ -75,6 +75,32 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
 }
 
 /**
+ * The table whose board the Double dummy tab shows: the one being watched, else
+ * the first with a deal. With hot-seat seating the board is turned differently
+ * at each table, so the table matters. Null before a deal.
+ */
+export function ddSubject(lobby, watchedId = null) {
+  const dealt = (lobby?.tables || []).filter((t) => t.board_no !== 0 && DEAL_RE.test(String(t.deal || '').trim()))
+  return dealt.find((t) => t.table_id === watchedId) || dealt[0] || null
+}
+
+/**
+ * The Double dummy tab (the teacher's own; students see theirs when the board
+ * is over): `dd` is { tableId, ddtricks, par } for ddSubject's table.
+ */
+export function ddTab(lobby, dd, watchedId = null) {
+  const t = ddSubject(lobby, watchedId)
+  if (!t || !dd?.ddtricks || dd.tableId !== t.table_id) return null
+  const rotated = (lobby.tables || []).some((x) => x.board_no === t.board_no && x.deal && x.deal.trim() !== t.deal.trim())
+  const tab = { id: 'dd', label: 'Double dummy', title: `Board ${t.board_no}${rotated ? ` at ${tableName(t.table_id)}` : ''}`, dd: dd.ddtricks }
+  if (dd.par) tab.ddPar = dd.par
+  // the table's contract, once its auction is over
+  if (t.phase === 'play' || t.phase === 'complete') tab.ddContract = { auction: t.auction || [], dealer: t.dealer || 'N' }
+  if (rotated) tab.lines = ['The board is turned differently at other tables. Watch a table to see its seats.']
+  return tab
+}
+
+/**
  * The Poll tab: a line for the question (blank for the usual one) with a button
  * per kind of answer, then the answers so far and the buttons for them.
  * `page`: the class is looking at the teacher's page or screen, so a declarer's
@@ -120,6 +146,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * @param opts.deck       { loaded, label, board, total }
  * @param opts.density    '4-up' | 'Summary' (the bar's switch)
  * @param opts.watchedId  the table being watched full size
+ * @param opts.dd         { tableId, ddtricks, par } for ddSubject's table (the Double dummy tab)
  * @param opts.waiting    tableId → seconds the seat to act has been thinking
  * @param opts.mode       'present' | 'screen' | 'tables' | 'feature' — the class's focus (the bar's switch)
  * @param opts.feature    { table, show } — the featured table and the hands the class sees, while mode is 'feature'
@@ -208,6 +235,7 @@ export function consoleScene(lobby, opts = {}) {
     ...waiting.map((k) => person(k, 'waiting')),
     ...parked.map((k) => person(k, 'out of their seat')),
   ]
+  const ddPanel = ddTab(lobby, opts.dd, opts.watchedId)
   const tabs = [
     {
       id: 'lobby', label: 'Lobby', count: waiting.length,
@@ -236,11 +264,16 @@ export function consoleScene(lobby, opts = {}) {
         : ['Load a deal source to deal onto every table.'],
       buttons: [{ id: 'change-source', label: deck.loaded ? 'Change…' : 'Load…', style: deck.loaded ? undefined : 'primary' }],
       // The board script: how each board's auction and play run, from the file.
-      groups: [...scriptGroups(settings), ...hotSeatGroup(settings)],
+      groups: [
+        ...scriptGroups(settings), ...hotSeatGroup(settings),
+        // the source's name can give away what kind of hands are coming
+        { head: 'Students see', act: 'source-show', options: [{ label: 'The deal source’s name', value: 'name', on: !!settings.showSource }] },
+      ],
     },
     // The file's narrative for the board on the tables (the teacher's notes; students don't see it)
     ...(opts.notes?.length ? [{ id: 'notes', label: 'Notes', title: `Board ${deck.board}: the lesson`,
       lines: opts.notesTable ? [`The board is turned differently at other tables. These notes use ${opts.notesTable}’s seats.`, ...opts.notes] : opts.notes }] : []),
+    ...(ddPanel ? [ddPanel] : []),
     {
       id: 'tables', label: 'Tables', title: plural((lobby?.tables || []).length, 'table'),
       groups: [
