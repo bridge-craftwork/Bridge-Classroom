@@ -36,7 +36,16 @@ export function resultText(result) {
 
 /** One lobby table as a console tile; null while it has no deal to draw. */
 export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null, help = null, menu = null } = {}) {
-  if (!t || !DEAL_RE.test(String(t.deal || '').trim())) return null
+  if (!t) return null
+  // board 0 is the service's placeholder before any deals are loaded: the seats, no cards
+  if (t.board_no === 0) {
+    const empty = { name: tableName(t.table_id), id: t.table_id, board: 0, noDeal: true, deal: null, dealer: 'N', vul: 'None', auction: [], played: [], names: seatNames(t, alias), watched: t.table_id === watchedId, waitingSec: 0 }
+    if (typeof t.bots_stopped === 'boolean') { empty.bots = t.bots_stopped ? 'stop' : 'run'; empty.botsLocal = t.bots_local != null }
+    if (help) empty.help = help
+    if (menu) empty.menu = menu
+    return empty
+  }
+  if (!DEAL_RE.test(String(t.deal || '').trim())) return null
   const out = {
     name: tableName(t.table_id),
     id: t.table_id,
@@ -48,7 +57,8 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
     played: t.plays || [],
     names: seatNames(t, alias),
     watched: t.table_id === watchedId,
-    waitingSec,
+    // no clock while a stopped bot is the one to act: it isn't keeping anyone waiting
+    waitingSec: t.bots_stopped && t.next_to_act && t.seats?.[t.next_to_act]?.kind !== 'human' ? 0 : waitingSec,
   }
   if (help) out.help = help // the seat that asked for help
   // this table's bots (▶/⏸ on its strip): stopped by its own switch or the master's
@@ -162,8 +172,11 @@ export function consoleScene(lobby, opts = {}) {
       deck.loaded
         ? { t: 'source', text: deck.label || 'Deal set', sub: `Board ${deck.board} of ${deck.total}`, pick: deck.total > 1 }
         : { t: 'source', text: 'No deal loaded', sub: 'Pick a deal source' },
-      { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
-      { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
+      // no boards to move through until a deal source is loaded
+      ...(deck.loaded ? [
+        { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
+        { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
+      ] : []),
       { t: 'button', text: deck.loaded ? 'Deal source…' : 'Load deals…', id: 'change-source', title: 'Choose the deals for the tables' },
     ],
     right: [

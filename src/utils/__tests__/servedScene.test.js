@@ -120,6 +120,12 @@ describe('servedScene', () => {
     const plan = buildPlan(s, { layout: 'wide' })
     expect(plan.items.filter((i) => i.type === 'backs')).toHaveLength(0)
     expect(plan.items.filter((i) => i.type === 'label')).toHaveLength(4)
+    // nobody to act, no dealer, no auction frame, even with the bots stopped
+    expect(plan.items.filter((i) => i.type === 'label' && (i.active || i.dealer || i.paused)).map((i) => JSON.stringify(i))).toEqual([])
+    expect(plan.items.filter((i) => i.type === 'frame')).toHaveLength(0)
+    const stopped = servedScene({ ...base, dealLoaded: false, botsPaused: true, botThinking: true, hands: { N: null, E: null, S: null, W: null } })
+    expect([stopped.paused, stopped.thinking]).toEqual([null, null])
+    expect(stopped.panel.narrative).toBe('Waiting for the first deal…')
   })
   it('after a rejoin, the result comes from the tricks', () => {
     const t = { ...base, phase: 'complete', auction: ['1C', '1S', '3C', 'P', '3NT', 'P', 'P', 'P'], hiddenSeats: [], boardComplete: null, tricksTaken: { NS: 1, EW: 12 } }

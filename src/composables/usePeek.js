@@ -6,9 +6,10 @@
 //
 // Singleton pattern (module-level state) per project convention.
 
-import { reactive } from 'vue'
+import { markRaw, reactive } from 'vue'
 import { useTableSocket } from './useTableSocket.js'
 import { captureWindow, PEEK_TIMEOUT_MS, CAPTURE_DEADLINE_MS } from '../utils/peek.js'
+import { openPeekWindow } from '../utils/peekWindow.js'
 
 const socket = useTableSocket()
 
@@ -52,6 +53,7 @@ const peekView = reactive({
   waiting: false,
   shot: null, // { image, w, h, dpr, ua, at }
   error: '',
+  win: null, // the picture's own window (peekWindow.js); null: shown over the console
 })
 let timer = null
 let listening = null
@@ -97,8 +99,11 @@ function onShot(msg) {
  * (whoever sits there: the lobby frame has no subs for seats, and the roster
  * only covers the table the console watches) or {token} (a roster token).
  */
-function peek(target, name = '') {
+function peek(target, name = '', { ownWindow = true } = {}) {
   if (!listening) listening = socket.onMessage(onShot)
+  // its own window, opened now while this is still the click (later is a blocked pop-up)
+  const w = ownWindow ? (peekView.win && !peekView.win.closed ? peekView.win : openPeekWindow()) : null
+  peekView.win = w ? markRaw(w) : null // a Window must not be made reactive
   const t = typeof target === 'string' ? { sub: target } : target || {}
   clearTimeout(timer)
   Object.assign(peekView, { open: true, sub: t.sub || null, id: null, name: name || 'the student', waiting: true, shot: null, error: '', target: t })

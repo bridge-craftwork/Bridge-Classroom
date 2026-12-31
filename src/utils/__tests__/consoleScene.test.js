@@ -120,6 +120,17 @@ describe('consoleScene', () => {
     expect(screen.chrome.right.find((p) => p.id === 'video').text).toBe('🎥 Video on')
     expect(scene.chrome.left[1]).toMatchObject({ t: 'source', text: 'No deal loaded' })
   })
+  it('a table before any deals: empty seats, no clock; no Next board', () => {
+    const t = consoleTable(lobbyTable(5, { board_no: 0, next_to_act: 'N', bots_stopped: true }), { waitingSec: 90 })
+    expect(t).toMatchObject({ noDeal: true, deal: null, waitingSec: 0, auction: [], bots: 'stop', names: { N: 'Cal', S: 'Ana' } })
+    expect(consoleScene(lobby, { deck: { loaded: false } }).chrome.left.map((c) => c.id).filter(Boolean)).not.toContain('next')
+    expect(consoleScene(lobby, { deck: { loaded: true, board: 1, total: 4 } }).chrome.left.map((c) => c.id)).toContain('next')
+  })
+  it('no clock while a stopped bot is the one to act', () => {
+    expect(consoleTable(lobbyTable(6, { next_to_act: 'E', bots_stopped: true }), { waitingSec: 90 }).waitingSec).toBe(0)
+    expect(consoleTable(lobbyTable(6, { next_to_act: 'E', bots_stopped: false }), { waitingSec: 90 }).waitingSec).toBe(90)
+    expect(consoleTable(lobbyTable(6, { next_to_act: 'S', bots_stopped: true }), { waitingSec: 90 }).waitingSec).toBe(90)
+  })
   it('names the class after its teacher', () => {
     expect(consoleScene(null, { teacher: 'Rick' }).chrome.left[0]).toEqual({ t: 'brand', text: '♠ Rick’s class' })
     expect(consoleScene(null).chrome.left[0]).toEqual({ t: 'brand', text: '♠ Class' })
