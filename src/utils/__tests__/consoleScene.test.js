@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildPlan } from '@bridge-craftwork/bridge-components/core'
-import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES, seatingGroups, seatShape } from '../consoleScene.js'
+import { consoleScene, consoleTable, tableName, resultText, notesSeating, seatPolicyJson, SEAT_POLICIES, seatingGroups, seatShape, fillFirst } from '../consoleScene.js'
 
 const DEAL = 'N:63.AJ3.K52.KQJ62 742.8762.9763.54 AJ5.KQ4.AQJ.T987 KQT98.T95.T84.A3'
 const human = (name) => ({ kind: 'human', name, connected: true })
@@ -183,7 +183,7 @@ describe('the relay switches, Help! and chat', () => {
     const seating = tab.groups.find((g) => g.act === 'seatpolicy')
     expect(seating.head).toBe('Where students sit')
     expect(seating.options.filter((o) => o.on).map((o) => o.value)).toEqual(['one_per_north'])
-    expect(seating.options.map((o) => o.value)).toEqual(['one_per_north', 'one_per_east', 'one_per_south', 'one_per_west', 'two_per_ns', 'two_per_ew', 'first_free', 'manual'])
+    expect(seating.options.map((o) => o.value)).toEqual(['one_per_north', 'one_per_east', 'one_per_south', 'one_per_west', 'pairs_ns', 'pairs_ew', 'fill_tables', 'manual'])
     expect(seating.options[4].seats).toEqual(['N', 'S'])
     // one per table: no fill order to choose
     expect(tab.groups.filter((g) => g.act === 'seatpolicy')).toHaveLength(1)
@@ -210,19 +210,25 @@ describe('the relay switches, Help! and chat', () => {
 describe('seating as small tables', () => {
   const groups = (p) => seatingGroups(p)
   const lit = (g) => g.options.filter((o) => o.on).map((o) => o.value)
-  it('partners together lights the N–S table and Fill a table first; the row keeps that order', () => {
-    const [row, order] = groups('pairs_ns')
-    expect(lit(row)).toEqual(['pairs_ns'])
-    expect(row.options.find((o) => o.seats?.length === 4).value).toBe('fill_tables')
-    expect(order.options.map((o) => [o.label, o.value, o.on])).toEqual([['One at every table first', 'two_per_ns', false], ['Fill a table first', 'pairs_ns', true]])
-  })
-  it('spread out is four seats, one at every table first; manual lights Manual alone', () => {
-    const [row, order] = groups('first_free')
-    expect(lit(row)).toEqual(['first_free'])
-    expect(lit(order)).toEqual(['first_free'])
-    expect(groups('manual')).toHaveLength(1)
+  it('one row, no fill order: two or four per table fill a table first', () => {
+    const all = groups('pairs_ns')
+    expect(all).toHaveLength(1)
+    expect(lit(all[0])).toEqual(['pairs_ns'])
+    expect(all[0].options.find((o) => o.seats?.length === 4).value).toBe('fill_tables')
+    // a policy saved before still lights its table
+    expect(lit(groups('two_per_ew')[0])).toEqual(['pairs_ew'])
+    expect(lit(groups('first_free')[0])).toEqual(['fill_tables'])
     expect(lit(groups('manual')[0])).toEqual(['manual'])
-    expect(seatShape('two_per_ew')).toMatchObject({ fill: false, shape: { seats: ['E', 'W'] } })
+    expect(fillFirst('two_per_ns')).toBe('pairs_ns')
+    expect(fillFirst('first_free')).toBe('fill_tables')
+    expect(fillFirst('one_per_east')).toBe('one_per_east')
+    expect(fillFirst('manual')).toBe('manual')
+    expect(fillFirst(null)).toBe(null)
+  })
+  it('while arrivals wait, nothing is lit and the note says so', () => {
+    const [row] = seatingGroups('pairs_ew', true)
+    expect(lit(row)).toEqual([])
+    expect(row.note).toMatch(/wait in the lobby until you choose/)
   })
   it('the console is compact, with a one-line bar', () => {
     const sc = consoleScene({ tables: [] }, {})

@@ -92,7 +92,13 @@ describe('teacher console desk', () => {
     await w.find('.bg-label[data-seat="E"]').trigger('click')
     const seatNed = w.findAll('.tc-seat-menu button').find((b) => b.text() === 'Seat Ned')
     await seatNed.trigger('click')
-    expect(calls).toEqual([['next'], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    // seating those waiting by the plan shown: later arrivals sit down too
+    expect(calls).toEqual([['next'], ['wait', false], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    calls.length = 0
+    // choosing a seating plan seats the lobby now and later arrivals as they come; Manual holds them
+    w.findComponent({ name: 'BridgeScene' }).vm.$emit('event', { type: 'seatpolicy', value: 'pairs_ew' })
+    w.findComponent({ name: 'BridgeScene' }).vm.$emit('event', { type: 'seatpolicy', value: 'manual' })
+    expect(calls.filter((c) => c[0] !== 'seat')).toEqual([['policy', 'pairs_ew'], ['wait', false], ['policy', 'manual'], ['wait', true]])
     w.unmount()
   }, 20_000)
 

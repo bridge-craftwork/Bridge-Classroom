@@ -246,7 +246,7 @@ export function consoleScene(lobby, opts = {}) {
       groups: [
         // Where students sit: who goes in which chair. Separate from the Source
         // tab's hot seat, which turns the boards and never moves anyone.
-        ...seatingGroups(settings.seatPolicy),
+        ...seatingGroups(settings.seatPolicy, !!settings.waitToSeat),
         {
           head: 'Feature a table', act: 'feature',
           note: 'The other tables watch it instead of their own; its players play on. Click it again to send the class back to their tables.',
@@ -316,8 +316,10 @@ export function consoleScene(lobby, opts = {}) {
 const FEATURE_SEATS = [['N', 'North'], ['E', 'East'], ['S', 'South'], ['W', 'West']]
 
 // Where students sit, as small tables: which seats a table's students fill
-// (one, a partnership, all four, or manual), then for two or four whether
-// every table gets one before any gets a second, or a table fills first.
+// (one, a partnership, all four, or manual). Two or four fill a table before
+// starting the next: tables are endless, so "one at every table first" is just
+// the one-per-table choice (Rick, 2026-12-30). `spread` is kept so a policy
+// saved before then still lights the right table.
 const SEAT_SHAPES = [
   { seats: ['N'], label: 'One per table: North', spread: 'one_per_north' },
   { seats: ['E'], label: 'One per table: East', spread: 'one_per_east' },
@@ -335,28 +337,30 @@ export function seatShape(key) {
   return { shape: s, fill: s.fill === key }
 }
 
-/** The Tables tab's seating choices: a row of small tables and Manual, then the fill order. */
-export function seatingGroups(policy) {
-  const { shape, fill } = seatShape(policy || 'first_free')
-  const pick = (s) => (fill && s.fill) || s.spread
-  const note = 'For students who arrive or are seated from the lobby. Reseat everyone to move those already seated.'
-  const groups = [{
-    head: 'Where students sit', act: 'seatpolicy', note: shape?.fill ? undefined : note,
+/** A seating choice as sent: two or four per table fill a table first. */
+export const fillFirst = (key) => {
+  const s = key && key !== 'manual' ? SEAT_SHAPES.find((x) => x.spread === key || x.fill === key) : null
+  return s ? s.fill || s.spread : key
+}
+
+/**
+ * The Tables tab's seating choices: a row of small tables and Manual.
+ * `waiting`: arrivals are held in the lobby (the class hasn't chosen yet).
+ */
+export function seatingGroups(policy, waiting = false) {
+  const { shape } = seatShape(policy || 'fill_tables')
+  const note = waiting
+    ? 'New students wait in the lobby until you choose. Once you do, those waiting sit down, and so does everyone who arrives after.'
+    : shape
+      ? 'Students who arrive sit down this way. Reseat everyone to move those already seated.'
+      : 'Students who arrive wait in the lobby for you to seat them.'
+  return [{
+    head: 'Where students sit', act: 'seatpolicy', note,
     options: [
-      ...SEAT_SHAPES.map((s) => ({ label: s.label, value: pick(s), seats: s.seats, on: shape === s })),
-      { label: 'Manual', value: 'manual', on: !shape },
+      ...SEAT_SHAPES.map((s) => ({ label: s.label, value: s.fill || s.spread, seats: s.seats, on: !waiting && shape === s })),
+      { label: 'Manual', value: 'manual', on: !waiting && !shape },
     ],
   }]
-  if (shape?.fill) {
-    groups.push({
-      act: 'seatpolicy', note,
-      options: [
-        { label: 'One at every table first', value: shape.spread, on: !fill },
-        { label: 'Fill a table first', value: shape.fill, on: fill },
-      ],
-    })
-  }
-  return groups
 }
 
 /** The bar's N E S W switches while a table is featured: the hands the class sees. */
