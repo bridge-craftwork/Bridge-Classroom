@@ -94,7 +94,8 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
   const diverged = {}
   for (const [i, d] of Object.entries(t.divergedBids || {})) if (d?.bba) diverged[i] = d.bba
 
-  const stage = !t.dealLoaded ? 'bidding' : phase === 'complete' ? 'review' : phase === 'play' && contract ? 'play' : 'bidding'
+  // no deal yet: 'waiting' (nobody to act, no auction frame, no clock)
+  const stage = !t.dealLoaded ? 'waiting' : phase === 'complete' ? 'review' : phase === 'play' && contract ? 'play' : 'bidding'
 
   // ---- the panel: notices, whose turn it is, then the bidding box / claim / auction / double dummy
   const notices = []
@@ -121,7 +122,7 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
   const next = t.nextToAct
   // a bot's turn while the teacher has the bots stopped: say it's paused, not thinking
   // (the file's auction still goes in by itself)
-  const botPaused = !!(t.botsPaused && t.botThinking && !(stage === 'bidding' && t.boardMode === 'play-only'))
+  const botPaused = !!(t.dealLoaded && t.botsPaused && t.botThinking && !(stage === 'bidding' && t.boardMode === 'play-only'))
   if (!t.dealLoaded) narrative = 'Waiting for the first deal…'
   else if (stage === 'bidding' && t.boardMode === 'play-only') narrative = 'This board is already bid: the play starts in a moment.'
   else if (botPaused) narrative = `The bots are paused. ${who(next, t)} will ${stage === 'bidding' ? 'call' : 'play'} when your teacher starts them.`
@@ -150,7 +151,8 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
 
   return {
     board: t.boardNumber || 1,
-    dealer,
+    // no deal yet: no dealer to mark
+    dealer: t.dealLoaded ? dealer : null,
     vul: VUL[t.vulnerable] || 'None',
     deal: `N:${SEATS.map((s) => handsOut[s]).join(' ')}`,
     auction: auction.map((c) => parseCall(c).call),
@@ -167,7 +169,7 @@ export function servedScene(t, ui = {}, { role = 'guest' } = {}) {
     names,
     notes,
     diverged,
-    thinking: t.botThinking && !botPaused ? next : null,
+    thinking: t.dealLoaded && t.botThinking && !botPaused ? next : null,
     paused: botPaused ? next : null,
     // the viewer's turn to play, said on the table where the card goes
     turn: phase === 'play' && t.clickableSeat

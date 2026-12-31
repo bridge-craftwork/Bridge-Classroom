@@ -36,7 +36,16 @@ export function resultText(result) {
 
 /** One lobby table as a console tile; null while it has no deal to draw. */
 export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null, help = null, menu = null } = {}) {
-  if (!t || !DEAL_RE.test(String(t.deal || '').trim())) return null
+  if (!t) return null
+  // board 0 is the service's placeholder before any deals are loaded: the seats, no cards
+  if (t.board_no === 0) {
+    const empty = { name: tableName(t.table_id), id: t.table_id, board: 0, noDeal: true, deal: null, dealer: 'N', vul: 'None', auction: [], played: [], names: seatNames(t, alias), watched: t.table_id === watchedId, waitingSec: 0 }
+    if (typeof t.bots_stopped === 'boolean') { empty.bots = t.bots_stopped ? 'stop' : 'run'; empty.botsLocal = t.bots_local != null }
+    if (help) empty.help = help
+    if (menu) empty.menu = menu
+    return empty
+  }
+  if (!DEAL_RE.test(String(t.deal || '').trim())) return null
   const out = {
     name: tableName(t.table_id),
     id: t.table_id,
@@ -48,7 +57,8 @@ export function consoleTable(t, { watchedId = null, waitingSec = 0, alias = null
     played: t.plays || [],
     names: seatNames(t, alias),
     watched: t.table_id === watchedId,
-    waitingSec,
+    // no clock while a stopped bot is the one to act: it isn't keeping anyone waiting
+    waitingSec: t.bots_stopped && t.next_to_act && t.seats?.[t.next_to_act]?.kind !== 'human' ? 0 : waitingSec,
   }
   if (help) out.help = help // the seat that asked for help
   // this table's bots (▶/⏸ on its strip): stopped by its own switch or the master's
@@ -162,8 +172,11 @@ export function consoleScene(lobby, opts = {}) {
       deck.loaded
         ? { t: 'source', text: deck.label || 'Deal set', sub: `Board ${deck.board} of ${deck.total}`, pick: deck.total > 1 }
         : { t: 'source', text: 'No deal loaded', sub: 'Pick a deal source' },
-      { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
-      { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
+      // no boards to move through until a deal source is loaded
+      ...(deck.loaded ? [
+        { t: 'button', text: '‹', id: 'prev', title: 'Back every table up one board' },
+        { t: 'button', text: 'Next board ›', style: 'primary', id: 'next', title: 'Move every table to the next board' },
+      ] : []),
       { t: 'button', text: deck.loaded ? 'Deal source…' : 'Load deals…', id: 'change-source', title: 'Choose the deals for the tables' },
     ],
     right: [
@@ -233,7 +246,7 @@ export function consoleScene(lobby, opts = {}) {
       groups: [
         // Where students sit: who goes in which chair. Separate from the Source
         // tab's hot seat, which turns the boards and never moves anyone.
-        ...seatingGroups(settings.seatPolicy),
+        ...seatingGroups(settings.seatPolicy, !!settings.waitToSeat),
         {
           head: 'Feature a table', act: 'feature',
           note: 'The other tables watch it instead of their own; its players play on. Click it again to send the class back to their tables.',
@@ -303,8 +316,10 @@ export function consoleScene(lobby, opts = {}) {
 const FEATURE_SEATS = [['N', 'North'], ['E', 'East'], ['S', 'South'], ['W', 'West']]
 
 // Where students sit, as small tables: which seats a table's students fill
-// (one, a partnership, all four, or manual), then for two or four whether
-// every table gets one before any gets a second, or a table fills first.
+// (one, a partnership, all four, or manual). Two or four fill a table before
+// starting the next: tables are endless, so "one at every table first" is just
+// the one-per-table choice (Rick, 2026-12-30). `spread` is kept so a policy
+// saved before then still lights the right table.
 const SEAT_SHAPES = [
   { seats: ['N'], label: 'One per table: North', spread: 'one_per_north' },
   { seats: ['E'], label: 'One per table: East', spread: 'one_per_east' },
@@ -322,28 +337,30 @@ export function seatShape(key) {
   return { shape: s, fill: s.fill === key }
 }
 
-/** The Tables tab's seating choices: a row of small tables and Manual, then the fill order. */
-export function seatingGroups(policy) {
-  const { shape, fill } = seatShape(policy || 'first_free')
-  const pick = (s) => (fill && s.fill) || s.spread
-  const note = 'For students who arrive or are seated from the lobby. Reseat everyone to move those already seated.'
-  const groups = [{
-    head: 'Where students sit', act: 'seatpolicy', note: shape?.fill ? undefined : note,
+/** A seating choice as sent: two or four per table fill a table first. */
+export const fillFirst = (key) => {
+  const s = key && key !== 'manual' ? SEAT_SHAPES.find((x) => x.spread === key || x.fill === key) : null
+  return s ? s.fill || s.spread : key
+}
+
+/**
+ * The Tables tab's seating choices: a row of small tables and Manual.
+ * `waiting`: arrivals are held in the lobby (the class hasn't chosen yet).
+ */
+export function seatingGroups(policy, waiting = false) {
+  const { shape } = seatShape(policy || 'fill_tables')
+  const note = waiting
+    ? 'New students wait in the lobby until you choose. Once you do, those waiting sit down, and so does everyone who arrives after.'
+    : shape
+      ? 'Students who arrive sit down this way. Reseat everyone to move those already seated.'
+      : 'Students who arrive wait in the lobby for you to seat them.'
+  return [{
+    head: 'Where students sit', act: 'seatpolicy', note,
     options: [
-      ...SEAT_SHAPES.map((s) => ({ label: s.label, value: pick(s), seats: s.seats, on: shape === s })),
-      { label: 'Manual', value: 'manual', on: !shape },
+      ...SEAT_SHAPES.map((s) => ({ label: s.label, value: s.fill || s.spread, seats: s.seats, on: !waiting && shape === s })),
+      { label: 'Manual', value: 'manual', on: !waiting && !shape },
     ],
   }]
-  if (shape?.fill) {
-    groups.push({
-      act: 'seatpolicy', note,
-      options: [
-        { label: 'One at every table first', value: shape.spread, on: !fill },
-        { label: 'Fill a table first', value: shape.fill, on: fill },
-      ],
-    })
-  }
-  return groups
 }
 
 /** The bar's N E S W switches while a table is featured: the hands the class sees. */

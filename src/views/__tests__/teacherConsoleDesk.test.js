@@ -92,11 +92,35 @@ describe('teacher console desk', () => {
     await w.find('.bg-label[data-seat="E"]').trigger('click')
     const seatNed = w.findAll('.tc-seat-menu button').find((b) => b.text() === 'Seat Ned')
     await seatNed.trigger('click')
-    expect(calls).toEqual([['next'], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    // seating those waiting by the plan shown: later arrivals sit down too
+    expect(calls).toEqual([['next'], ['wait', false], ['seat'], ['assign', 'sess-t1', 'E', 'k1']])
+    calls.length = 0
+    // choosing a seating plan seats the lobby now and later arrivals as they come; Manual holds them
+    w.findComponent({ name: 'BridgeScene' }).vm.$emit('event', { type: 'seatpolicy', value: 'pairs_ew' })
+    w.findComponent({ name: 'BridgeScene' }).vm.$emit('event', { type: 'seatpolicy', value: 'manual' })
+    expect(calls.filter((c) => c[0] !== 'seat')).toEqual([['policy', 'pairs_ew'], ['wait', false], ['policy', 'manual'], ['wait', true]])
     w.unmount()
   }, 20_000)
 
-  it('📸 on a seated student opens the picture viewer', async () => {
+  it('📸 opens the picture in a window of its own', async () => {
+    const doc = document.implementation.createHTMLDocument('')
+    const pop = { closed: false, document: doc, close() { this.closed = true } }
+    const open = vi.spyOn(window, 'open').mockReturnValue(pop)
+    const w = await mountConsole()
+    await w.find('.bg-label[data-seat="S"]').trigger('click')
+    await w.findAll('.tc-seat-menu button').find((b) => b.text().startsWith('📸')).trigger('click')
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith('', 'bc-peek', expect.stringContaining('popup'))
+    expect(w.find('.pv-card').exists()).toBe(false) // nothing over the console
+    expect(doc.getElementById('pv-title').textContent).toBe('📸 Ana’s screen')
+    expect(doc.getElementById('pv-error').textContent).toMatch(/Not connected to the class/)
+    pop.close() // the teacher closes it: the next 📸 opens a new one
+    open.mockRestore()
+    w.unmount()
+  }, 20_000)
+
+  it('📸 shows over the console when the browser blocks the window', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const w = await mountConsole()
     await w.find('.bg-label[data-seat="S"]').trigger('click')
     const shot = w.findAll('.tc-seat-menu button').find((b) => b.text().startsWith('📸'))
@@ -106,6 +130,7 @@ describe('teacher console desk', () => {
     expect(w.find('.pv-card h3').text()).toBe('📸 Ana’s screen')
     // asked by table and seat; this test's socket is offline, so it says so
     expect(w.find('.pv-error').text()).toMatch(/Not connected to the class/)
+    open.mockRestore()
     w.unmount()
   }, 20_000)
 

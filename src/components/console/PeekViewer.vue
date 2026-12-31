@@ -1,6 +1,6 @@
 <template>
   <!-- 📸 A student's screen, as their own browser drew it (usePeek). -->
-  <div v-if="peekView.open" class="pv-backdrop" @click.self="close">
+  <div v-if="peekView.open && !peekView.win" class="pv-backdrop" @click.self="close">
     <div class="pv-card" role="dialog" :aria-label="`${peekView.name}’s screen`">
       <header class="pv-head">
         <h3>📸 {{ peekView.name }}’s screen</h3>
@@ -28,9 +28,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { usePeek } from '../../composables/usePeek.js'
 import { describeWindow, shotFileName } from '../../utils/peek.js'
+import { renderPeekWindow } from '../../utils/peekWindow.js'
 
 const { peekView, again, close } = usePeek()
 
@@ -40,6 +41,17 @@ const meta = computed(() => {
   const time = new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
   return [describeWindow(s), time].filter(Boolean).join(' · ')
 })
+
+// the picture in its own window (when the browser let the console open one)
+watch(() => [peekView.win, peekView.open, peekView.waiting, peekView.error, peekView.shot, peekView.name], () => {
+  if (!peekView.open || !peekView.win) return
+  renderPeekWindow(peekView.win, {
+    view: peekView,
+    meta: meta.value,
+    fileName: peekView.shot ? shotFileName(peekView.name, new Date(peekView.shot.at)) : '',
+    again,
+  })
+}, { flush: 'post' })
 
 function save() {
   const s = peekView.shot

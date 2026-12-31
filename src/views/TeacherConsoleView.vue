@@ -259,7 +259,7 @@ import { zoomStatus, saveZoomCredentials, forgetZoomCredentials, classSession } 
 import UnifiedTable from './BiddingPracticeView.vue'
 import { BridgeScene } from '@bridge-craftwork/bridge-components/vue'
 import '@bridge-craftwork/bridge-components/css'
-import { consoleScene, notesSeating, scriptChange, seatPolicyJson, tableName, toggleFeatureShow } from '../utils/consoleScene.js'
+import { consoleScene, fillFirst, notesSeating, scriptChange, seatPolicyJson, tableName, toggleFeatureShow } from '../utils/consoleScene.js'
 import TeacherClaimMenu from '../components/table/TeacherClaimMenu.vue'
 import ChatBox from '../components/table/ChatBox.vue'
 import PeekViewer from '../components/console/PeekViewer.vue'
@@ -647,9 +647,11 @@ function onDeskEvent(ev) {
     case 'desklayout':
       density.value = ev.value
       return
-    // choosing where students sit seats everyone waiting in the lobby now
+    // choosing where students sit seats everyone waiting in the lobby now, and
+    // from then on students who arrive sit down too (Manual: they wait for you)
     case 'seatpolicy':
       console_.setSeatPolicy(ev.value)
+      console_.setWaitToSeat(ev.value === 'manual')
       if (ev.value !== 'manual' && (lobby.value?.kibitzers || []).some((k) => !k.parked)) console_.seatStudents()
       return
     case 'botmode':
@@ -726,7 +728,11 @@ function onAction(id, t) {
     case 'peek': peek.value = !peek.value; return
     case 'copy-link': return copyShareUrl()
     case 'end': return endSession()
-    case 'seat-waiting': return console_.seatStudents()
+    // seating those waiting by the plan on the Tables tab chooses that plan: later arrivals sit down too
+    case 'seat-waiting':
+      if (settings.value.seatPolicy !== 'manual' && waitToSeat.value) console_.setSeatPolicy(fillFirst(settings.value.seatPolicy))
+      if (settings.value.seatPolicy !== 'manual') console_.setWaitToSeat(false)
+      return console_.seatStudents()
     case 'wait-to-seat': return toggleWaitToSeat()
     case 'add-table': return console_.addTables(1)
     case 'reseat-all': return console_.reseatAll()
@@ -917,7 +923,7 @@ async function resolveMySession() {
 // Start a fresh class: an empty (0-table) session — tables fill as students
 // arrive (or via Add tables), boards load from the picker.
 function savedSeatPolicy() {
-  try { return localStorage.getItem(SEAT_POLICY_KEY) || 'first_free' } catch { return 'first_free' }
+  try { return fillFirst(localStorage.getItem(SEAT_POLICY_KEY)) || 'fill_tables' } catch { return 'fill_tables' }
 }
 // A session this console just started holds arrivals in the lobby until the
 // teacher seats them (the API can't pass wait_to_seat yet, so the console
